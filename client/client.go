@@ -286,7 +286,8 @@ func (c *Client) receiveResponseValid(expectCode int) error {
 		return err
 	}
 	err := c.receiver.ReadResponseValid(expectCode)
-	if st, ok := errors.AsType[*deltasmtp.StatusError](err); err != nil && (!ok || st.Code == 421) {
+	// 0: not a reply, the rest of it may be unread; 421: the server closes the connection
+	if code := deltasmtp.StatusCode(err); err != nil && (code == 0 || code == 421) {
 		_ = c.Close()
 	}
 	return err
@@ -324,7 +325,7 @@ func (c *Client) Hello() error {
 
 	err := c.ehlo()
 
-	if status, ok := errors.AsType[*deltasmtp.StatusError](err); ok && (status.Code == 500 || status.Code == 502) {
+	if code := deltasmtp.StatusCode(err); code == 500 || code == 502 {
 		// The server doesn't support EHLO, fallback to HELO
 		err = c.helo()
 	}

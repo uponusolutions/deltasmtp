@@ -237,8 +237,8 @@ func (c *Mailer) resetOrClose() error {
 // isRejection reports whether err rejects a command and leaves the connection in sync:
 // a server reply other than 421 or a refusal of the client.
 func isRejection(err error) bool {
-	if st, ok := errors.AsType[*deltasmtp.StatusError](err); ok {
-		return st.Code != 421
+	if code := deltasmtp.StatusCode(err); code != 0 { // a reply
+		return code != 421
 	}
 	return errors.Is(err, client.ErrRefused)
 }

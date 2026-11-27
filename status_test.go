@@ -91,12 +91,20 @@ func TestStatusErr(t *testing.T) {
 	assert.NoError(t, nilStatus.Err())
 }
 
-func TestIsReply(t *testing.T) {
+func TestIsStatusError(t *testing.T) {
 	st := &Status{Code: 550}
-	assert.False(t, IsReply(nil))
-	assert.False(t, IsReply(io.EOF))
-	assert.False(t, IsReply(errors.New("boom")))
-	assert.True(t, IsReply(st.Err()))
-	assert.True(t, IsReply(fmt.Errorf("wrapped: %w", st.Err())))
-	assert.True(t, IsReply(errors.Join(io.EOF, st.Err())))
+	assert.False(t, IsStatusError(nil))
+	assert.False(t, IsStatusError(io.EOF))
+	assert.False(t, IsStatusError(errors.New("boom")))
+	assert.True(t, IsStatusError(st.Err()))
+	assert.True(t, IsStatusError(fmt.Errorf("wrapped: %w", st.Err())))
+	assert.True(t, IsStatusError(errors.Join(io.EOF, st.Err())))
+}
+
+func TestStatusCode(t *testing.T) {
+	st := &Status{Code: 550}
+	assert.Equal(t, 0, StatusCode(nil))
+	assert.Equal(t, 0, StatusCode(io.EOF))
+	assert.Equal(t, 550, StatusCode(st.Err()))
+	assert.Equal(t, 550, StatusCode(fmt.Errorf("wrapped: %w", st.Err())))
 }

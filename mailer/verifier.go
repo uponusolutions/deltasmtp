@@ -107,8 +107,8 @@ func (v *Verifier) verify(ctx context.Context, addr string) error {
 // Not used for RCPT: it is mandatory, there these replies reject the address (e.g. its
 // syntax), and ending the Verifier would leave the transaction open.
 func unsupported(err error) bool {
-	st, ok := errors.AsType[*deltasmtp.StatusError](err)
-	return ok && (st.Code == 500 || st.Code == 502 || st.Code == 504)
+	code := deltasmtp.StatusCode(err)
+	return code == 500 || code == 502 || code == 504
 }
 
 // begin connects if needed and with VerifyRcpt ends the previous transaction and sends

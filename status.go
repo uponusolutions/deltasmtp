@@ -46,12 +46,24 @@ func (e *StatusError) Error() string {
 	return e.Status().String()
 }
 
-// IsReply reports whether err is, or wraps, a reply of the server (a *StatusError). Such an
-// error leaves the connection in sync, any other non-nil error (I/O, timeout, malformed
-// reply) doesn't. It is false for a nil err.
-func IsReply(err error) bool {
+// IsStatusError reports whether err is, or wraps, a *StatusError, e.g. a reply of the
+// server rejecting a command. It is false for a nil err.
+//
+// On the client such an error leaves the connection in sync, unlike any other non-nil
+// error (I/O, timeout, malformed reply), except for a 421 reply: the server closes the
+// connection (RFC 5321 section 3.8), so the client closes it as well.
+func IsStatusError(err error) bool {
 	_, ok := errors.AsType[*StatusError](err)
 	return ok
+}
+
+// StatusCode returns the reply code of err if it is, or wraps, a *StatusError,
+// otherwise 0 (also for a nil err).
+func StatusCode(err error) int {
+	if st, ok := errors.AsType[*StatusError](err); ok {
+		return st.Code
+	}
+	return 0
 }
 
 // NoEnhancedCode is used to indicate that enhanced error code should not be
