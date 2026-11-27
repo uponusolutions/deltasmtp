@@ -36,6 +36,9 @@ func (r *Dot) Reset(reader *bufio.Reader, maxMessageBytes int64) {
 	}
 }
 
+// crlfdot starts a line with a leading dot, possibly the end of data line.
+var crlfdot = []byte("\r\n.")
+
 const (
 	stateBegin = iota // Initial state, beginning of first line.
 	stateLine         // Somewhere inside a line.
@@ -112,7 +115,7 @@ func (r *Dot) Read(b []byte) (int, error) {
 	}
 
 	for {
-		i := bytes.Index(c, deltasmtp.Crlfdot)
+		i := bytes.Index(c, crlfdot)
 
 		// No full \r\n. found.
 		if i == -1 {

@@ -100,7 +100,7 @@ type Server struct {
 	// The priority profile mapping as defined
 	// in RFC 6710 section 10.2.
 	//
-	// Default value of NONE to advertise no specific profile.
+	// PriorityUnspecified advertises no specific profile.
 	mtPriorityProfile deltasmtp.PriorityProfile
 
 	// Additional check for every parsed mailbox, nil means no check.
@@ -202,7 +202,7 @@ func New(opts ...Option) *Server {
 
 	// Replies which only depend on the options, built once instead of for
 	// every connection.
-	s.greeting = deltasmtp.NewStatusS(220, deltasmtp.NoEnhancedCode, s.hostname+" ESMTP Service Ready")
+	s.greeting = deltasmtp.NewStatus(220, deltasmtp.NoEnhancedCode, s.hostname+" ESMTP Service Ready")
 	s.extensions = newExtensions(s)
 
 	return s
@@ -471,11 +471,11 @@ func WithEnableMTPRIORITY(enableMTPRIORITY bool) Option {
 	}
 }
 
-// WithMtPriorityProfile sets the priority profile mapping as defined
+// WithMTPRIORITYProfile sets the priority profile mapping as defined
 // in RFC 6710 section 10.2.
 //
-// Default value of NONE to advertise no specific profile.
-func WithMtPriorityProfile(mtPriorityProfile deltasmtp.PriorityProfile) Option {
+// Defaults to deltasmtp.PriorityUnspecified, no specific profile is advertised.
+func WithMTPRIORITYProfile(mtPriorityProfile deltasmtp.PriorityProfile) Option {
 	return func(s *Server) {
 		s.mtPriorityProfile = mtPriorityProfile
 	}

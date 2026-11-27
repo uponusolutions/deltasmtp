@@ -1,4 +1,4 @@
-package mailer_test
+package multireader_test
 
 import (
 	"bytes"
@@ -8,11 +8,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/uponusolutions/deltasmtp/mailer"
+	"github.com/uponusolutions/deltasmtp/multireader"
 )
 
 func TestClient_Multireader(t *testing.T) {
-	res := mailer.NewMultiReader(bytes.NewBufferString("ab"), bytes.NewBufferString("c"), bytes.NewBufferString("d"))
+	res := multireader.New(bytes.NewBufferString("ab"), bytes.NewBufferString("c"), bytes.NewBufferString("d"))
 	require.Equal(t, 4, res.Len())
 
 	buf := make([]byte, 1)
@@ -50,7 +50,7 @@ func TestMultiReader(t *testing.T) {
 		r1 := strings.NewReader("foo ")
 		r2 := strings.NewReader("")
 		r3 := strings.NewReader("bar")
-		mr = mailer.NewMultiReader(r1, r2, r3)
+		mr = multireader.New(r1, r2, r3)
 		buf = make([]byte, 20)
 		tests()
 	}
@@ -81,9 +81,9 @@ func TestMultiReader(t *testing.T) {
 
 // Test taken from https://github.com/golang/go/blob/master/src/io/multi_test.go
 func TestMultiReaderAsWriterTo(t *testing.T) {
-	mr := mailer.NewMultiReader(
+	mr := multireader.New(
 		strings.NewReader("foo "),
-		mailer.NewMultiReader(
+		multireader.New(
 			strings.NewReader(""),
 			strings.NewReader("bar"),
 		),

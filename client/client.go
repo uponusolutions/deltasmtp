@@ -4,17 +4,20 @@
 // It also implements the following extensions:
 //
 //   - 8BITMIME (RFC 1652)
+//   - SIZE (RFC 1870)
 //   - ENHANCEDSTATUSCODES (RFC 2034)
-//   - AUTH (RFC 2554)
 //   - DELIVERBY (RFC 2852)
+//   - PIPELINING (RFC 2920)
 //   - CHUNKING (RFC 3030)
-//   - BINARYMIME (RFC 3030)
 //   - STARTTLS (RFC 3207)
 //   - DSN (RFC 3461, RFC 6533)
+//   - AUTH (RFC 4954)
 //   - SMTPUTF8 (RFC 6531)
 //   - MT-PRIORITY (RFC 6710)
 //   - RRVS (RFC 7293)
 //   - REQUIRETLS (RFC 8689)
+//   - LIMITS (RFC 9422)
+//   - XOORG (Exchange Online)
 //
 // Additional extensions may be handled by other packages.
 package client
@@ -106,53 +109,6 @@ func NewFromConfig(cfg Config) *Client {
 	return &Client{
 		cfg: cfg,
 	}
-}
-
-// MailOptions contains parameters for the MAIL command.
-type MailOptions struct {
-	// Size of the body. Can be 0 if not specified by client.
-	Size int64
-
-	// TLS is required for the message transmission.
-	//
-	// The message should be rejected if it can't be transmitted
-	// with TLS.
-	RequireTLS bool
-
-	// SMTPUTF8 sends the SMTPUTF8 parameter (RFC 6531), fails if the server
-	// doesn't support it.
-	SMTPUTF8 bool
-
-	// Value of RET= argument, FULL or HDRS.
-	Return deltasmtp.DSNReturn
-
-	// Envelope identifier set by the client.
-	EnvelopeID string
-
-	// Accepted Domain from Exchange Online, e.g. from OutgoingConnector
-	XOORG *string
-
-	// The authorization identity asserted by the message sender in decoded
-	// form with angle brackets stripped.
-	//
-	// nil value indicates missing AUTH, non-nil empty string indicates
-	// AUTH=<>.
-	//
-	// Defined in RFC 4954.
-	Auth *string
-
-	// Value of BY= argument or nil if unset.
-	DeliverBy *deltasmtp.DeliverByOptions
-
-	// Value of MT-PRIORITY= or nil if unset.
-	MTPriority *int
-}
-
-// VrfyOptions contains parameters for the VRFY command.
-type VrfyOptions struct {
-	// SMTPUTF8 sends the SMTPUTF8 parameter (RFC 6531), fails if the server
-	// doesn't support it.
-	SMTPUTF8 bool
 }
 
 // Dial returns a connection to an SMTP server at addr. The addr must
@@ -375,7 +331,7 @@ func (c *Client) cmd(expectCode int, message string) (*deltasmtp.Status, error) 
 	if _, err := c.sender.WriteString(message); err != nil {
 		return nil, err
 	}
-	if _, err := c.sender.Write(deltasmtp.Crnl); err != nil {
+	if _, err := c.sender.WriteString("\r\n"); err != nil {
 		return nil, err
 	}
 	if err := c.sender.Flush(); err != nil {
@@ -446,7 +402,7 @@ func (c *Client) cmdValidBuffer(pType pipeliningType, expectCode int) error {
 		}
 	}
 
-	c.cmdBuf.Write(deltasmtp.Crnl)
+	c.cmdBuf.WriteString("\r\n")
 	if _, err := c.sender.Write(c.cmdBuf.Bytes()); err != nil {
 		return err
 	}
@@ -506,19 +462,15 @@ func (c *Client) awaitResponse() error {
 	return c.sender.Flush()
 }
 
-// ClearResponses consumes x pending responses from pipelining, 0 means all, -1 all
-// except 1. A 421 reply is returned without reading further, the connection is closed
-// (e.g. Postfix after too many errors).
-func (c *Client) ClearResponses(x int) error {
+// ClearResponses consumes all pending responses from pipelining. A 421 reply is
+// returned without reading further, the connection is closed (e.g. Postfix after
+// too many errors).
+func (c *Client) ClearResponses() error {
 	if !c.PipeliningActive() {
 		return ErrPipeliningNotEnabled
 	}
 
-	if x <= 0 {
-		x += c.session.pipelining.pending
-	}
-
-	for range x {
+	for range c.session.pipelining.pending {
 		if err := c.awaitResponse(); err != nil {
 			return err
 		}
@@ -615,7 +567,7 @@ func (c *Client) ChunkingActive() bool {
 // A non-nil return does not necessarily indicate an invalid address.
 //
 // A rejection of the server is a *deltasmtp.StatusError.
-func (c *Client) Verify(addr string, opts *VrfyOptions) error {
+func (c *Client) Verify(addr string, opts *deltasmtp.VrfyOptions) error {
 	if err := validateLine(addr); err != nil {
 		return err
 	}
@@ -642,7 +594,7 @@ func (c *Client) VerifyResponse() error {
 // Auth authenticates a client using the provided authentication mechanism.
 // Only servers that advertise the AUTH extension support this function.
 //
-// If server returns an error, it will be of type *deltasmtp.
+// If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Auth(saslClient sasl.Client) error {
 	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
 		return ErrPipeliningNoPendingRequired
@@ -727,28 +679,28 @@ func (c *Client) authAbort(err error) error {
 }
 
 // Mail issues a MAIL command to the server using the provided email address.
-// If the server supports the 8BITMIME extension, Mail adds the BODY=8BITMIME
-// parameter.
+// Without opts.Body, Mail adds the BODY=8BITMIME parameter if the server supports
+// the 8BITMIME extension.
 // This initiates a mail transaction and is followed by one or more Rcpt calls.
 //
 // If opts is not nil, MAIL arguments provided in the structure will be added
 // to the command. Handling of unsupported options depends on the extension.
 //
-// If server returns an error, it will be of type *deltasmtp.
-func (c *Client) Mail(from string, opts *MailOptions) error {
+// If server returns an error, it will be of type *deltasmtp.StatusError.
+func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 	if err := validateLine(from); err != nil {
 		return err
 	}
 	if opts == nil {
-		opts = &MailOptions{}
+		opts = &deltasmtp.MailOptions{}
 	}
 
 	sb := c.cmdBuffer()
 	sb.WriteString("MAIL FROM:<")
 	sb.WriteString(from)
 	sb.WriteString(">")
-	if _, ok := c.session.ext["8BITMIME"]; ok {
-		sb.WriteString(" BODY=8BITMIME")
+	if err := c.mailBody(sb, opts.Body); err != nil {
+		return err
 	}
 	if _, ok := c.session.ext["SIZE"]; ok && opts.Size != 0 {
 		var num [20]byte
@@ -821,6 +773,30 @@ func (c *Client) Mail(from string, opts *MailOptions) error {
 	return c.cmdValidBuffer(pipeliningTypeAnywhere, 250)
 }
 
+// mailBody adds the BODY parameter for body to the MAIL command in sb. Without a
+// body BODY=8BITMIME is sent if the server supports it.
+func (c *Client) mailBody(sb *bytes.Buffer, body deltasmtp.BodyType) error {
+	_, has8BITMIME := c.session.ext["8BITMIME"]
+	switch body {
+	case "": // 8BITMIME if possible
+		if has8BITMIME {
+			sb.WriteString(" BODY=8BITMIME")
+		}
+	case deltasmtp.Body8BitMIME:
+		if !has8BITMIME {
+			return refusedError("smtp: server does not support 8BITMIME")
+		}
+		sb.WriteString(" BODY=8BITMIME")
+	case deltasmtp.Body7Bit: // the default without 8BITMIME
+		if has8BITMIME {
+			sb.WriteString(" BODY=7BIT")
+		}
+	default:
+		return refusedError("smtp: BODY=" + string(body) + " is not supported by the client")
+	}
+	return nil
+}
+
 // MailResponse returns the result of previous send mail command if pipelining is enabled
 func (c *Client) MailResponse() error {
 	return c.readResponseValid(250)
@@ -833,7 +809,7 @@ func (c *Client) MailResponse() error {
 // If opts is not nil, RCPT arguments provided in the structure will be added
 // to the command. Handling of unsupported options depends on the extension.
 //
-// If server returns an error, it will be of type *deltasmtp.
+// If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Rcpt(to string, opts *deltasmtp.RcptOptions) error {
 	if err := validateLine(to); err != nil {
 		return err
@@ -903,11 +879,14 @@ func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]strin
 // close the writer before calling any more methods on c. A call to
 // Data must be preceded by one or more calls to Rcpt.
 //
-// If server returns an error, it will be of type *deltasmtp.
+// With pipelining active it returns ErrContentPending: DATA is sent, BDAT
+// isn't sent before ContentResponse, which returns the writer.
+//
+// If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Content(size int) (*ContentCloser, error) {
 	if c.ChunkingActive() {
 		if c.PipeliningActive() {
-			return nil, nil
+			return nil, ErrContentPending
 		}
 		return c.Bdat(size)
 	}
@@ -927,13 +906,16 @@ func (c *Client) ContentResponse(size int) (*ContentCloser, error) {
 // close the writer before calling any more methods on c. A call to
 // Data must be preceded by one or more calls to Rcpt.
 //
-// If server returns an error, it will be of type *deltasmtp.
+// With pipelining active it returns ErrContentPending after sending DATA,
+// DataResponse returns the writer.
+//
+// If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Data() (*ContentCloser, error) {
 	if err := c.cmdValid(pipeliningTypeLast, 354, "DATA"); err != nil {
 		return nil, err
 	}
 	if c.PipeliningActive() {
-		return nil, nil
+		return nil, ErrContentPending
 	}
 	c.dotWriter.Reset(c.sender.Writer)
 	return c.newContentCloser(&c.dotWriter), nil
@@ -953,7 +935,7 @@ func (c *Client) DataResponse() (*ContentCloser, error) {
 // close the writer before calling any more methods on c. A call to
 // Data must be preceded by one or more calls to Rcpt.
 //
-// If server returns an error, it will be of type *deltasmtp.
+// If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Bdat(size int) (*ContentCloser, error) {
 	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
 		return nil, ErrPipeliningNoPendingRequired

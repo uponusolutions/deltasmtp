@@ -10,16 +10,13 @@ package testserver
 
 import (
 	"context"
-	"crypto/tls"
 	"io"
-	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/server"
 	"github.com/uponusolutions/deltasmtp/tester"
-	"github.com/uponusolutions/go-sasl"
 )
 
 // Standard returns a standard SMTP server listening on a random Port.
@@ -119,16 +116,6 @@ func (s *Session) Close(_ context.Context, _ error) {
 	s.mail = &tester.Mail{}
 }
 
-// Logger implements the Logger interface.
-func (Session) Logger(_ context.Context) *slog.Logger {
-	return nil
-}
-
-// Verify implements the Verify interface.
-func (Session) Verify(_ context.Context, _ string, _ *deltasmtp.VrfyOptions) (*deltasmtp.Status, error) {
-	return nil, nil
-}
-
 // Mail implements the Mail interface.
 func (s *Session) Mail(ctx context.Context, from string, options *deltasmtp.MailOptions) error {
 	if s.backend.Mail != nil {
@@ -166,19 +153,4 @@ func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	s.backend.Add(s.mail)
 
 	return "", nil
-}
-
-// AuthMechanisms implements the AuthMechanisms interface.
-func (Session) AuthMechanisms(_ context.Context) []string {
-	return nil
-}
-
-// Auth implements the Auth interface.
-func (Session) Auth(_ context.Context, _ string) (sasl.Server, error) {
-	return nil, nil
-}
-
-// STARTTLS implements the STARTTLS interface.
-func (Session) STARTTLS(_ context.Context, config *tls.Config) (*tls.Config, error) {
-	return config, nil
 }

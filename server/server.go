@@ -1,16 +1,23 @@
-// Package smtp implements the server of the Simple Mail Transfer Protocol as defined in RFC 5321.
+// Package server implements the server of the Simple Mail Transfer Protocol as defined in RFC 5321.
 //
 // It also implements the following extensions:
 //
 //   - 8BITMIME (RFC 1652)
-//   - AUTH (RFC 2554)
-//   - STARTTLS (RFC 3207)
+//   - SIZE (RFC 1870)
 //   - ENHANCEDSTATUSCODES (RFC 2034)
-//   - SMTPUTF8 (RFC 6531)
-//   - REQUIRETLS (RFC 8689)
+//   - DELIVERBY (RFC 2852)
+//   - PIPELINING (RFC 2920)
 //   - CHUNKING (RFC 3030)
 //   - BINARYMIME (RFC 3030)
+//   - STARTTLS (RFC 3207)
 //   - DSN (RFC 3461, RFC 6533)
+//   - AUTH (RFC 4954)
+//   - SMTPUTF8 (RFC 6531)
+//   - MT-PRIORITY (RFC 6710)
+//   - RRVS (RFC 7293)
+//   - REQUIRETLS (RFC 8689)
+//   - LIMITS (RFC 9422)
+//   - XOORG (Exchange Online)
 //
 // Additional extensions may be handled by other packages.
 package server
@@ -107,7 +114,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 				slog.Any("err", err),
 				slog.Any("stack", string(stack)),
 			)
-			c.Close(errors.New("recovered from panic inside handleConn"))
+			c.close(errors.New("recovered from panic inside handleConn"))
 		}
 
 		s.locker.Lock()
@@ -131,17 +138,17 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		status := deltasmtp.ErrTooManyConnections.Status()
 		if !exceeded {
 			// Same reply as Postfix for smtpd_client_connection_count_limit.
-			status = deltasmtp.NewStatusS(421, deltasmtp.EnhancedCode{4, 7, 0},
+			status = deltasmtp.NewStatus(421, deltasmtp.EnhancedCode{4, 7, 0},
 				fmt.Sprintf("%s Error: too many connections from %s", s.hostname, ip))
 		}
 		c.writeStatus(status)
-		c.Close(nil)
+		c.close(nil)
 		return
 	}
 
 	sctx, session, err := s.backend.NewSession(ctx, c)
 	if err != nil {
-		c.Close(fmt.Errorf("couldn't create connection wrapper: %w", err))
+		c.close(fmt.Errorf("couldn't create connection wrapper: %w", err))
 		return
 	}
 
@@ -205,10 +212,10 @@ func remoteIP(conn net.Conn) string {
 	return ""
 }
 
-// Listen listens on the network address s.Addr
-// to handle requests on incoming connections.
+// Listen listens on the address of WithAddr and network of WithNetwork, with TLS
+// if WithImplicitTLS is set.
 //
-// If s.Addr is blank and LMTP is disabled, ":smtp" is used.
+// The address defaults to ":smtp", the network to "tcp".
 func (s *Server) Listen() (net.Listener, error) {
 	network := cmp.Or(s.network, "tcp")
 	addr := cmp.Or(s.addr, ":smtp")
@@ -219,10 +226,8 @@ func (s *Server) Listen() (net.Listener, error) {
 	return net.Listen(network, addr)
 }
 
-// ListenAndServe listens on the network address s.Addr and then calls Serve
-// to handle requests on incoming connections.
-//
-// If s.Addr is blank and LMTP is disabled, ":smtp" is used.
+// ListenAndServe listens like Listen and then calls Serve to handle requests
+// on incoming connections.
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	l, err := s.Listen()
 	if err != nil {

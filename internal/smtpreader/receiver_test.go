@@ -72,25 +72,25 @@ func TestParseFirstCodeLine(t *testing.T) {
 }
 
 var parseExtraCodeLineTests = []struct {
-	line             string
-	codeString       string
-	enhancedCodePart []byte
-	wantContinued    bool
-	wantMsg          string
-	wantErrContains  string
+	line            string
+	codeString      string
+	enhancedCode    string
+	wantContinued   bool
+	wantMsg         string
+	wantErrContains string
 }{
-	{"123-1.1.0 test", "123", []byte("1.1.0 "), true, "test", ""},
-	{"123 1.2.0 test", "123", []byte("1.2.0 "), false, "test", ""},
-	{"123 test", "123", nil, false, "test", ""},
-	{"550-5.7.26 test", "550", deltasmtp.EnhancedCode{5, 7, 26}.ToPart(), true, "test", ""},
+	{"123-1.1.0 test", "123", "1.1.0", true, "test", ""},
+	{"123 1.2.0 test", "123", "1.2.0", false, "test", ""},
+	{"123 test", "123", "", false, "test", ""},
+	{"550-5.7.26 test", "550", "5.7.26", true, "test", ""},
 	// RFC 2034: the same enhanced code on every line
-	{"550 5.7.2 test", "550", deltasmtp.EnhancedCode{5, 7, 26}.ToPart(), false, "", "invalid response"},
+	{"550 5.7.2 test", "550", "5.7.26", false, "", "invalid response"},
 }
 
 func TestParseExtraCodeLine(t *testing.T) {
 	for i, d := range parseExtraCodeLineTests {
 		t.Run(strconv.Itoa(i)+": "+d.line, func(t *testing.T) {
-			continued, msg, err := parseExtraCodeLine(d.line, d.codeString, d.enhancedCodePart)
+			continued, msg, err := parseExtraCodeLine(d.line, d.codeString, d.enhancedCode)
 			require.Equal(t, d.wantContinued, continued)
 			require.Equal(t, d.wantMsg, msg)
 			if d.wantErrContains == "" {

@@ -73,18 +73,20 @@ func StatusCode(err error) int {
 // and 5xx responses.
 var NoEnhancedCode = EnhancedCode{0, 0, 0}
 
-// ToPart returns the part of the string after the code
-// which is defined by the enhanced code with the trailing whitespace.
-// E.g. "5.1.1 " or "5.7.26 " (RFC 3463: subject and detail have up to 3 digits).
-func (enhCode EnhancedCode) ToPart() []byte {
+// String returns the enhanced code as written in a reply, e.g. "5.1.1" or
+// "5.7.26" (RFC 3463: subject and detail have up to 3 digits), "" for
+// NoEnhancedCode.
+func (enhCode EnhancedCode) String() string {
 	if enhCode == NoEnhancedCode {
-		return nil
+		return ""
 	}
 	// 10 is the longest valid code with the trailing space, e.g. "5.123.123 ".
-	return enhCode.appendPart(make([]byte, 0, 10))
+	var buf [10]byte
+	b := enhCode.appendPart(buf[:0])
+	return string(b[:len(b)-1])
 }
 
-// appendPart appends ToPart to b, nothing for NoEnhancedCode.
+// appendPart appends the enhanced code and a space to b, nothing for NoEnhancedCode.
 func (enhCode EnhancedCode) appendPart(b []byte) []byte {
 	if enhCode == NoEnhancedCode {
 		return b
@@ -97,8 +99,8 @@ func (enhCode EnhancedCode) appendPart(b []byte) []byte {
 	return append(b, ' ')
 }
 
-// NewStatusM creates a new status with multiple message lines.
-func NewStatusM(code int, enhCode EnhancedCode, msg []string) *Status {
+// NewStatusLines creates a new status with multiple message lines.
+func NewStatusLines(code int, enhCode EnhancedCode, msg []string) *Status {
 	return &Status{
 		Code:         code,
 		EnhancedCode: enhCode,
@@ -106,8 +108,8 @@ func NewStatusM(code int, enhCode EnhancedCode, msg []string) *Status {
 	}
 }
 
-// NewStatusS creates a new status with a single message line.
-func NewStatusS(code int, enhCode EnhancedCode, msg string) *Status {
+// NewStatus creates a new status with a single message line.
+func NewStatus(code int, enhCode EnhancedCode, msg string) *Status {
 	// The status and its line in one allocation instead of two.
 	s := &struct {
 		Status
@@ -142,7 +144,7 @@ func (s *Status) Text() string {
 func (s *Status) String() string {
 	base := fmt.Sprintf("%03d", s.Code)
 	if s.EnhancedCode != NoEnhancedCode {
-		base += fmt.Sprintf(" %d.%d.%d", s.EnhancedCode[0], s.EnhancedCode[1], s.EnhancedCode[2])
+		base += " " + s.EnhancedCode.String()
 	}
 	if len(s.Lines) > 0 {
 		return base + " " + s.Text()
@@ -150,17 +152,10 @@ func (s *Status) String() string {
 	return base
 }
 
-// StatusWriter is an interface which needs to be implemented by a writer to be used by Status.WriteTo.
-type StatusWriter interface {
-	io.ByteWriter
-	io.StringWriter
-	io.Writer
-}
-
-// WriteTo writes the smtp status reply. Every line is appended to the free
-// buffer of w if it has one (e.g. bufio.Writer) and written at once, so
-// writing a reply doesn't allocate.
-func (s *Status) WriteTo(w StatusWriter) (int64, error) {
+// WriteTo writes the smtp status reply, it implements io.WriterTo. Every line
+// is appended to the free buffer of w if it has one (AvailableBuffer, e.g.
+// bufio.Writer) and written at once, so writing a reply doesn't allocate.
+func (s *Status) WriteTo(w io.Writer) (int64, error) {
 	lines := s.Lines
 	if len(lines) == 0 {
 		lines = noLines
@@ -203,7 +198,7 @@ var noLines = []string{""}
 func (s *Status) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int("code", s.Code),
-		slog.String("enhCode", fmt.Sprintf("%d.%d.%d", s.EnhancedCode[0], s.EnhancedCode[1], s.EnhancedCode[2])),
+		slog.String("enhCode", s.EnhancedCode.String()),
 		slog.String("text", s.Text()),
 	)
 }

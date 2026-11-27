@@ -6,14 +6,8 @@ import (
 	"io"
 
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/resolve"
 )
-
-// Len is implemented by readers knowing their remaining length, e.g. *bytes.Reader.
-type Len interface {
-	Len() int
-}
 
 // Report contains responses and failures after sending a mail.
 type Report struct {
@@ -38,7 +32,8 @@ type Response struct {
 //   - func() io.Reader or func() (io.ReadCloser, error): called once per
 //     transaction, it has to return the whole message every time, e.g. by
 //     opening a file. The reader is closed after the transaction if it is an
-//     io.Closer. An error fails the remaining recipients. A reader with Len is
+//     io.Closer. An error fails the remaining recipients. A reader with a
+//     Len() int method (e.g. *bytes.Reader, see package multireader) is
 //     announced with SIZE.
 //
 // Only these exact types are accepted, convert named types at the call site.
@@ -48,7 +43,7 @@ type Message interface {
 
 // Send sends msg from from to rcpts, see SendAdvanced.
 func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []string, msg M) (Report, error) {
-	return c.SendAdvanced(ctx, from, client.MailOptions{}, rcpts, nil, msg)
+	return c.SendAdvanced(ctx, from, deltasmtp.MailOptions{}, rcpts, nil, msg)
 }
 
 // SendAdvanced sends msg from from to rcpts, rcptsOptions[i] applies to rcpts[i].
@@ -69,7 +64,7 @@ func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []strin
 func (c *Mailer) SendAdvanced[M Message](
 	ctx context.Context,
 	from string,
-	mailOptions client.MailOptions,
+	mailOptions deltasmtp.MailOptions,
 	rcpts []string,
 	rcptsOptions []*deltasmtp.RcptOptions,
 	msg M,

@@ -1,4 +1,6 @@
-package deltasmtp
+// Package sender extracts the original sender of rewritten envelope senders,
+// e.g. BATV (bounce address tag validation) and SRS (sender rewriting scheme).
+package sender
 
 import (
 	"regexp"
@@ -28,7 +30,7 @@ var (
 )
 
 // ParseBATV parses src to extract a BATV address.
-// When BATV extration is not possible/needed src is returned.
+// When BATV extraction is not possible or needed, src is returned.
 func ParseBATV(src string) string {
 	res := compiledRegexpBATV.FindStringSubmatch(src)
 	if len(res) == 2 {
@@ -38,7 +40,7 @@ func ParseBATV(src string) string {
 }
 
 // ParseSRS parses src to extract the forwarding sender from SRS (Exchange Online).
-// When SRS extration is not possible/needed src is returned.
+// When SRS extraction is not possible or needed, src is returned.
 func ParseSRS(src string) string {
 	res := compiledRegexpSRS.FindStringSubmatch(src)
 	if len(res) == 3 {
@@ -47,7 +49,7 @@ func ParseSRS(src string) string {
 	return src
 }
 
-// ParseSender combines ParseSRS and ParseBATV.
-func ParseSender(src string) string {
+// Parse combines ParseSRS and ParseBATV.
+func Parse(src string) string {
 	return ParseBATV(ParseSRS(src))
 }

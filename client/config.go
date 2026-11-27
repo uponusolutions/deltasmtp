@@ -164,11 +164,11 @@ func WithMaxResponseLines(maxResponseLines int) Option {
 	}
 }
 
-// WithChunking sets if chunking (BDAT, RFC 3030) is used when the server
+// WithEnableCHUNKING sets if chunking (BDAT, RFC 3030) is used when the server
 // supports it. It is enabled by default. If disabled, DATA is used.
 //
 // A message of known size is always sent as a single chunk.
-func WithChunking(enabled bool) Option {
+func WithEnableCHUNKING(enabled bool) Option {
 	return func(c *Config) {
 		c.chunking = enabled
 	}
@@ -189,10 +189,10 @@ func WithChunkingBufferSize(chunkingBufferSize int) Option {
 	}
 }
 
-// WithPipelining sets if pipelining (RFC 2920) is used when the server
+// WithEnablePIPELINING sets if pipelining (RFC 2920) is used when the server
 // supports it. It is enabled by default. If disabled, every command waits for
 // its reply before the next one is sent.
-func WithPipelining(enabled bool) Option {
+func WithEnablePIPELINING(enabled bool) Option {
 	return func(c *Config) {
 		c.pipelining = enabled
 	}

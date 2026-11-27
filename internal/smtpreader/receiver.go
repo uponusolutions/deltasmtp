@@ -141,7 +141,7 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 	}
 
 	codeString := strconv.Itoa(status.Code)
-	encCodePart := status.EnhancedCode.ToPart()
+	enhCode := status.EnhancedCode.String()
 	for lines := 1; continued; lines++ {
 		if t.maxResponseLines > 0 && lines >= t.maxResponseLines {
 			return ErrTooManyResponseLines
@@ -151,7 +151,7 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 			return err
 		}
 		var message string
-		continued, message, err = parseExtraCodeLine(line, codeString, encCodePart)
+		continued, message, err = parseExtraCodeLine(line, codeString, enhCode)
 		if err != nil {
 			return err
 		}
@@ -177,22 +177,28 @@ func parseFirstCodeLine(line string) (*deltasmtp.Status, bool, error) {
 	if code < 300 || code >= 400 {
 		if enhPart, rest, ok := strings.Cut(message, " "); ok {
 			if enhCode, ok := parseEnhancedCode(enhPart, code); ok {
-				return deltasmtp.NewStatusS(code, enhCode, rest), continued, nil
+				return deltasmtp.NewStatus(code, enhCode, rest), continued, nil
 			}
 		}
 	}
-	return deltasmtp.NewStatusS(code, deltasmtp.NoEnhancedCode, message), continued, nil
+	return deltasmtp.NewStatus(code, deltasmtp.NoEnhancedCode, message), continued, nil
 }
 
-// parseExtraCodeLine does strict verification like described in RFC 5321
-func parseExtraCodeLine(line string, codeString string, enhCodePart []byte) (bool, string, error) {
-	if len(line) < 4+len(enhCodePart) ||
+// parseExtraCodeLine does strict verification like described in RFC 5321:
+// every line has the code and enhanced code (if any) of the first line.
+func parseExtraCodeLine(line string, codeString string, enhCode string) (bool, string, error) {
+	start := 4 // the message starts after the code, the enhanced code and their spaces
+	if enhCode != "" {
+		start += len(enhCode) + 1
+	}
+	if len(line) < start ||
 		(line[3] != ' ' && line[3] != '-') ||
 		line[0:3] != codeString ||
-		line[4:(4+len(enhCodePart))] != string(enhCodePart) {
+		line[4:4+len(enhCode)] != enhCode ||
+		(enhCode != "" && line[start-1] != ' ') {
 		return false, "", textproto.ProtocolError(fmt.Sprintf("invalid response: %q", line))
 	}
-	return line[3] == '-', line[4+len(enhCodePart):], nil
+	return line[3] == '-', line[start:], nil
 }
 
 // parseEnhancedCode parses an enhanced status code (RFC 3463, RFC 2034):

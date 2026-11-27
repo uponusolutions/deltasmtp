@@ -16,7 +16,7 @@ var (
 
 // newStatusError returns a rejection with a single line.
 func newStatusError(code int, enhCode EnhancedCode, line string) *StatusError {
-	return (*StatusError)(NewStatusS(code, enhCode, line))
+	return (*StatusError)(NewStatus(code, enhCode, line))
 }
 
 // Rejections, shared by all connections. They must not be modified.

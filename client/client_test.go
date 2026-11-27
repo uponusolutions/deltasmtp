@@ -468,7 +468,7 @@ func TestTLSConnState(t *testing.T) {
 				}},
 			}
 
-			c := New(WithPipelining(pipelining))
+			c := New(WithEnablePIPELINING(pipelining))
 			require.NoError(t, c.Dial(context.Background(), f.Listen(t)))
 			require.NoError(t, c.StartTLS(&tls.Config{ServerName: "example.com", RootCAs: roots}, ""))
 
@@ -491,7 +491,7 @@ func TestClientXtext(t *testing.T) {
 
 	c.session.ext = map[string]string{"AUTH": "PLAIN", "DSN": ""}
 	email := "e=mc2@example.com"
-	require.Error(t, c.Mail(email, &MailOptions{Auth: &email}))
+	require.Error(t, c.Mail(email, &deltasmtp.MailOptions{Auth: &email}))
 	require.NoError(t, c.Rcpt(email, &deltasmtp.RcptOptions{
 		OriginalRecipientType: deltasmtp.DSNAddressTypeUTF8,
 		OriginalRecipient:     email,
@@ -510,7 +510,7 @@ func TestClientDSN(t *testing.T) {
 	c, wrote := fakeClient("220 hello world\r\n250 ok\r\n250 ok\r\n250 ok\r\n250 ok\r\n")
 
 	c.session.ext = map[string]string{"DSN": ""}
-	require.Error(t, c.Mail(emailRFC822, &MailOptions{
+	require.Error(t, c.Mail(emailRFC822, &deltasmtp.MailOptions{
 		Return:     deltasmtp.DSNReturnHeaders,
 		EnvelopeID: envelopeID,
 	}))
@@ -622,15 +622,19 @@ func TestClientMailParams(t *testing.T) {
 	priority := 6
 	for _, tc := range []struct {
 		ext  string
-		opts *MailOptions
+		opts *deltasmtp.MailOptions
 		want string
 	}{
-		{"DELIVERBY", &MailOptions{DeliverBy: &deltasmtp.DeliverByOptions{
+		{"DELIVERBY", &deltasmtp.MailOptions{DeliverBy: &deltasmtp.DeliverByOptions{
 			Seconds: 100,
 			Mode:    deltasmtp.DeliverByReturn,
 			Trace:   true,
 		}}, "MAIL FROM:<root@nsa.gov> BY=100;RT\r\n"},
-		{"MT-PRIORITY", &MailOptions{MTPriority: &priority}, "MAIL FROM:<root@nsa.gov> MT-PRIORITY=6\r\n"},
+		{"MT-PRIORITY", &deltasmtp.MailOptions{MTPriority: &priority}, "MAIL FROM:<root@nsa.gov> MT-PRIORITY=6\r\n"},
+		{"8BITMIME", nil, "MAIL FROM:<root@nsa.gov> BODY=8BITMIME\r\n"},
+		{"8BITMIME", &deltasmtp.MailOptions{Body: deltasmtp.Body7Bit}, "MAIL FROM:<root@nsa.gov> BODY=7BIT\r\n"},
+		{"8BITMIME", &deltasmtp.MailOptions{Body: deltasmtp.Body8BitMIME}, "MAIL FROM:<root@nsa.gov> BODY=8BITMIME\r\n"},
+		{"", &deltasmtp.MailOptions{Body: deltasmtp.Body7Bit}, "MAIL FROM:<root@nsa.gov>\r\n"},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
 			c, wrote := fakeClient("220 hello world\r\n250 ok\r\n")
@@ -640,6 +644,15 @@ func TestClientMailParams(t *testing.T) {
 			require.Equal(t, tc.want, wrote.String())
 		})
 	}
+}
+
+// TestClientMailBodyRefused checks that a BODY the client can't send is refused.
+func TestClientMailBodyRefused(t *testing.T) {
+	c, wrote := fakeClient("")
+	c.session.ext = map[string]string{"BINARYMIME": "", "CHUNKING": ""}
+	require.ErrorIs(t, c.Mail("a@example.org", &deltasmtp.MailOptions{Body: deltasmtp.BodyBinaryMIME}), ErrRefused)
+	require.ErrorIs(t, c.Mail("a@example.org", &deltasmtp.MailOptions{Body: deltasmtp.Body8BitMIME}), ErrRefused)
+	require.Empty(t, wrote.String())
 }
 
 func TestClientDialControl(t *testing.T) {
@@ -790,7 +803,7 @@ func TestClientChunking(t *testing.T) {
 
 		w, err := c.Content(size)
 		require.NoError(t, err)
-		_, err = io.Copy(w.Writer(), src)
+		_, err = io.Copy(w, src)
 		require.NoError(t, err)
 		require.NoError(t, w.Close())
 		return wrote.String()
@@ -844,7 +857,7 @@ func TestClientChunking(t *testing.T) {
 		// the buffer may be in use elsewhere, writes must not reach it
 		_, err = io.WriteString(w, "def")
 		require.ErrorIs(t, err, ErrContentClosed)
-		_, err = io.WriteString(w.Writer(), "def")
+		_, err = w.ReadFrom(strings.NewReader("def"))
 		require.ErrorIs(t, err, ErrContentClosed)
 	})
 
@@ -860,7 +873,7 @@ func TestClientChunking(t *testing.T) {
 
 		require.ErrorIs(t, w.Close(), ErrNotConnected)
 		require.Nil(t, w.chunkingBuffer)
-		_, err = io.WriteString(w.Writer(), "def")
+		_, err = w.ReadFrom(strings.NewReader("def"))
 		require.ErrorIs(t, err, ErrContentClosed)
 	})
 
@@ -870,7 +883,7 @@ func TestClientChunking(t *testing.T) {
 	})
 
 	t.Run("disabled chunking uses DATA", func(t *testing.T) {
-		c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n354 go ahead\r\n250 2.0.0 OK\r\n", WithChunking(false))
+		c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n354 go ahead\r\n250 2.0.0 OK\r\n", WithEnableCHUNKING(false))
 		require.NoError(t, c.ehlo())
 
 		w, err := c.Content(3)
@@ -988,13 +1001,12 @@ func TestClientProtocolErrorCloses(t *testing.T) {
 
 	t.Run("malformed reply with pipelining", func(t *testing.T) {
 		c := connect(t, "250-localhost\r\n250 PIPELINING\r\n250 2.1.0 OK\r\n"+malformed+"354 go ahead\r\n",
-			WithPipelining(true))
+			WithEnablePIPELINING(true))
 
 		require.NoError(t, c.Mail("a@example.com", nil))
 		require.NoError(t, c.Rcpt("b@example.com", nil))
-		w, err := c.Data()
-		require.NoError(t, err)
-		require.Nil(t, w)
+		_, err := c.Data()
+		require.ErrorIs(t, err, ErrContentPending)
 
 		require.NoError(t, c.MailResponse())
 		requireClosed(t, c, c.RcptResponse())
@@ -1183,7 +1195,7 @@ func TestClientDataTimeoutBdatReply(t *testing.T) {
 }
 
 // The data timeout covers the whole transfer, not single writes. This includes
-// writes through Writer(), as done by the mailer.
+// writes through ReadFrom, as done by the mailer.
 func TestClientDataTimeoutWholeTransfer(t *testing.T) {
 	addr := timeoutServer(t, "8BITMIME", 2, func(c net.Conn, r *bufio.Reader) {
 		startData(c, r)
@@ -1196,7 +1208,7 @@ func TestClientDataTimeoutWholeTransfer(t *testing.T) {
 
 	for range 6 {
 		time.Sleep(50 * time.Millisecond)
-		_, err = w.Writer().Write([]byte("slow line\r\n"))
+		_, err = w.ReadFrom(strings.NewReader("slow line\r\n"))
 		require.NoError(t, err) // buffered
 	}
 	requireTimeout(t, w.Close())
@@ -1261,16 +1273,18 @@ func TestMailVerifyUTF8(t *testing.T) {
 	c, wrote := fakeClient("250 OK\r\n250 OK\r\n250 OK\r\n250 OK\r\n")
 	c.session.ext = map[string]string{}
 
-	require.ErrorContains(t, c.Mail("a@example.org", &MailOptions{SMTPUTF8: true}), "server does not support SMTPUTF8")
-	require.ErrorContains(t, c.Verify("a@example.org", &VrfyOptions{SMTPUTF8: true}), "server does not support SMTPUTF8")
+	require.ErrorContains(t, c.Mail("a@example.org", &deltasmtp.MailOptions{SMTPUTF8: true}),
+		"server does not support SMTPUTF8")
+	require.ErrorContains(t, c.Verify("a@example.org", &deltasmtp.VrfyOptions{SMTPUTF8: true}),
+		"server does not support SMTPUTF8")
 
 	// Not sent unless requested.
 	c.session.ext["SMTPUTF8"] = ""
 	require.NoError(t, c.Mail("a@example.org", nil))
-	require.NoError(t, c.Verify("a@example.org", &VrfyOptions{}))
+	require.NoError(t, c.Verify("a@example.org", &deltasmtp.VrfyOptions{}))
 
-	require.NoError(t, c.Mail("jösé@example.org", &MailOptions{SMTPUTF8: true}))
-	require.NoError(t, c.Verify("jösé@example.org", &VrfyOptions{SMTPUTF8: true}))
+	require.NoError(t, c.Mail("jösé@example.org", &deltasmtp.MailOptions{SMTPUTF8: true}))
+	require.NoError(t, c.Verify("jösé@example.org", &deltasmtp.VrfyOptions{SMTPUTF8: true}))
 	require.NoError(t, c.Close())
 
 	require.Equal(t, "MAIL FROM:<a@example.org>\r\n"+

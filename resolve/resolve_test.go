@@ -119,8 +119,8 @@ func TestRecipients(t *testing.T) {
 	require.ErrorContains(t, res.Failures[1].Error, "part of invalid")
 	require.Equal(t, []string{"invalid"}, res.Failures[1].Rcpts)
 
-	require.ErrorContains(t, res.Error(), "part of invalid")
-	require.ErrorContains(t, res.Error(), "no mx record found for z.local")
+	require.ErrorContains(t, res.Err(), "part of invalid")
+	require.ErrorContains(t, res.Err(), "no mx record found for z.local")
 
 	require.Equal(t, []Server{
 		{

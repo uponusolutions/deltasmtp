@@ -258,7 +258,7 @@ func (c *Conn) handleBeforeMail(cmd string, arg string, unknown *deltasmtp.Statu
 }
 
 func (c *Conn) commandUnknown(cmd string) error {
-	return deltasmtp.NewStatusS(502, deltasmtp.EnhancedCode{5, 5, 1},
+	return deltasmtp.NewStatus(502, deltasmtp.EnhancedCode{5, 5, 1},
 		fmt.Sprintf("%s command unknown, state %d", cmd, c.state)).Err()
 }
 
@@ -267,8 +267,8 @@ func (c *Conn) Server() *Server {
 	return c.server
 }
 
-// Close closes the connection.
-func (c *Conn) Close(err error) {
+// close closes the connection and the session, err is the reason, nil for a regular end (e.g. QUIT).
+func (c *Conn) close(err error) {
 	c.logger().DebugContext(c.ctx, "connection is closing")
 
 	// flush any pending data from writer before closing connection, the
@@ -374,10 +374,13 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 	}
 
 	if !esmtp {
-		return c.reply(deltasmtp.NewStatusS(250, deltasmtp.NoEnhancedCode, c.server.hostname+" greets "+c.client.helo))
+		return c.reply(deltasmtp.NewStatus(250, deltasmtp.NoEnhancedCode, c.server.hostname+" greets "+c.client.helo))
 	}
 
-	c.client.mechanisms = c.session.AuthMechanisms(c.ctx)
+	c.client.mechanisms = nil
+	if s, ok := c.session.(AuthSession); ok {
+		c.client.mechanisms = s.AuthMechanisms(c.ctx)
+	}
 
 	if len(c.client.mechanisms) == 0 && c.server.enforceAuthentication {
 		// without any auth mechanism, no authentication can happen => deadlock
@@ -401,7 +404,7 @@ func (c *Conn) handleGreetResponse() *deltasmtp.Status {
 	}
 	lines = append(lines, ext.afterAuth...)
 
-	return deltasmtp.NewStatusM(250, deltasmtp.NoEnhancedCode, lines)
+	return deltasmtp.NewStatusLines(250, deltasmtp.NoEnhancedCode, lines)
 }
 
 // extensions are the EHLO reply lines which only depend on the server options,
@@ -493,54 +496,52 @@ func (c *Conn) handleError(err error) {
 	c.renewDeadline()
 
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
-		c.Close(fmt.Errorf("connection closed unexpectedly: %w", err))
+		c.close(fmt.Errorf("connection closed unexpectedly: %w", err))
 		return
 	}
 
 	if neterr, ok := errors.AsType[net.Error](err); ok && neterr.Timeout() {
 		c.writeStatus(deltasmtp.ErrIdleTimeout.Status())
-		c.Close(fmt.Errorf("idle timeout: %w", err))
+		c.close(fmt.Errorf("idle timeout: %w", err))
 		return
 	}
 
 	if errors.Is(err, errQuit) {
 		c.writeStatus(deltasmtp.Quit)
-		c.Close(nil)
+		c.close(nil)
 		return
 	}
 
 	if errors.Is(err, errTooManyTransactions) {
 		c.writeStatus(deltasmtp.ErrTooManyTransactions.Status())
-		c.Close(err)
+		c.close(err)
 		return
 	}
 
 	if errors.Is(err, errMessageTooLarge) {
 		c.writeStatus(deltasmtp.ErrDataTooLarge.Status())
-		c.Close(err)
+		c.close(err)
 		return
 	}
 
 	if errors.Is(err, deltasmtp.ErrTooLongLine) {
 		c.writeStatus(deltasmtp.ErrCommandLineTooLong.Status())
-		c.Close(errors.New("line too long"))
+		c.close(errors.New("line too long"))
 		return
 	}
 
 	c.writeStatus(deltasmtp.ErrConnection.Status())
-	c.Close(fmt.Errorf("unknown error: %w", err))
+	c.close(fmt.Errorf("unknown error: %w", err))
 }
 
 func (c *Conn) logger() *slog.Logger {
-	// Fallback if the connection couldn't be created or is already closed.
-	if c.session == nil {
-		return slog.Default()
+	// The session is nil if it couldn't be created or is already closed.
+	if s, ok := c.session.(LoggerSession); ok {
+		if logger := s.Logger(c.ctx); logger != nil {
+			return logger
+		}
 	}
-	logger := c.session.Logger(c.ctx)
-	if logger == nil {
-		return slog.Default()
-	}
-	return logger
+	return c.server.logger
 }
 
 // READY state -> waiting for MAIL
@@ -600,7 +601,7 @@ func (c *Conn) handleMail(arg string) error {
 			if !c.server.enableSMTPUTF8 {
 				return deltasmtp.ErrSMTPUTF8NotImplemented
 			}
-			opts.UTF8 = true
+			opts.SMTPUTF8 = true
 		case "REQUIRETLS":
 			if !c.server.enableREQUIRETLS {
 				return deltasmtp.ErrREQUIRETLSNotImplemented
@@ -669,7 +670,7 @@ func (c *Conn) handleMail(arg string) error {
 		}
 	}
 
-	if !opts.UTF8 && !parse.IsASCII(from) {
+	if !opts.SMTPUTF8 && !parse.IsASCII(from) {
 		return deltasmtp.ErrNonASCIISender
 	}
 
@@ -680,7 +681,7 @@ func (c *Conn) handleMail(arg string) error {
 		}
 	}
 
-	c.tx.smtputf8 = opts.UTF8
+	c.tx.smtputf8 = opts.SMTPUTF8
 
 	if err := c.session.Mail(c.ctx, from, opts); err != nil {
 		return c.newStatusError(deltasmtp.ErrMailNotAccepted, err)
@@ -760,7 +761,7 @@ func (c *Conn) handleRcpt(arg string) error {
 	}
 
 	if c.server.maxRecipients > 0 && c.tx.recipients >= c.server.maxRecipients {
-		return deltasmtp.NewStatusS(452, deltasmtp.EnhancedCode{4, 5, 3},
+		return deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 5, 3},
 			fmt.Sprintf("Maximum limit of %v recipients reached", c.server.maxRecipients),
 		).Err()
 	}
@@ -861,10 +862,10 @@ func (c *Conn) handleVrfy(arg string) error {
 			if !c.server.enableSMTPUTF8 {
 				return deltasmtp.ErrSMTPUTF8NotImplemented
 			}
-			opts.UTF8 = true
+			opts.SMTPUTF8 = true
 		}
 	}
-	if !opts.UTF8 && !parse.IsASCII(vrfy) {
+	if !opts.SMTPUTF8 && !parse.IsASCII(vrfy) {
 		return deltasmtp.ErrUTF8ReplyRequired
 	}
 
@@ -872,12 +873,15 @@ func (c *Conn) handleVrfy(arg string) error {
 		return err
 	}
 
-	status, err := c.session.Verify(c.ctx, vrfy, opts)
-	if err != nil {
-		return err
-	}
-	if status == nil {
-		status = deltasmtp.VRFY
+	status := deltasmtp.VRFY
+	if s, ok := c.session.(VerifySession); ok {
+		st, err := s.Verify(c.ctx, vrfy, opts)
+		if err != nil {
+			return err
+		}
+		if st != nil {
+			status = st
+		}
 	}
 	return c.reply(status)
 }
@@ -908,7 +912,12 @@ func (c *Conn) handleAuth(arg string) error {
 		}
 	}
 
-	sasl, err := c.session.Auth(c.ctx, mechanism)
+	// The mechanisms are only offered by an AuthSession.
+	auth, ok := c.session.(AuthSession)
+	if !ok {
+		return deltasmtp.ErrAuthUnsupported
+	}
+	sasl, err := auth.Auth(c.ctx, mechanism)
 	if err != nil {
 		return c.newStatusError(deltasmtp.ErrAuthTemporaryFailure, err)
 	}
@@ -932,7 +941,7 @@ func (c *Conn) handleAuth(arg string) error {
 		if len(challenge) > 0 {
 			encoded = base64.StdEncoding.EncodeToString(challenge)
 		}
-		c.writeStatus(deltasmtp.NewStatusS(334, deltasmtp.NoEnhancedCode, encoded))
+		c.writeStatus(deltasmtp.NewStatus(334, deltasmtp.NoEnhancedCode, encoded))
 
 		c.renewDeadline()
 		encoded, err = c.readLine()
@@ -969,12 +978,15 @@ func (c *Conn) handleStartTLS() error {
 	}
 
 	// allow the session to change tlsConfig
-	tlsConfig, err := c.session.STARTTLS(c.ctx, c.server.tlsConfig)
-	if err != nil {
-		return c.newStatusError(deltasmtp.ErrTLSConfig, err)
-	}
-	if tlsConfig == nil {
-		return deltasmtp.ErrTLSConfigNil
+	tlsConfig := c.server.tlsConfig
+	if s, ok := c.session.(STARTTLSSession); ok {
+		var err error
+		if tlsConfig, err = s.STARTTLS(c.ctx, tlsConfig); err != nil {
+			return c.newStatusError(deltasmtp.ErrTLSConfig, err)
+		}
+		if tlsConfig == nil {
+			return deltasmtp.ErrTLSConfigNil
+		}
 	}
 
 	c.writeStatus(deltasmtp.StartTLS)
@@ -1201,7 +1213,7 @@ func (*Conn) accepted(queueid string) *deltasmtp.Status {
 		if len(queueid) > 977 {
 			queueid = queueid[:974] + "..."
 		}
-		return deltasmtp.NewStatusS(250, deltasmtp.EnhancedCode{2, 0, 0}, "OK: queued as "+queueid)
+		return deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, "OK: queued as "+queueid)
 	}
 	return deltasmtp.Queued
 }
@@ -1231,7 +1243,7 @@ func (c *Conn) writeOK(text ...string) {
 
 	if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) {
 		logger.LogAttrs(c.ctx, slog.LevelDebug, "write status",
-			slog.Any("status", deltasmtp.NewStatusS(250, deltasmtp.EnhancedCode{2, 0, 0}, strings.Join(text, ""))))
+			slog.Any("status", deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, strings.Join(text, ""))))
 	}
 
 	b := append(c.sender.AvailableBuffer(), "250 2.0.0 "...)

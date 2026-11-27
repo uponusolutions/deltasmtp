@@ -11,8 +11,6 @@ import (
 	"bufio"
 	"bytes"
 	"io"
-
-	"github.com/uponusolutions/deltasmtp"
 )
 
 // NewDot returns a writer that can be used to write a dot-encoding to w.
@@ -39,6 +37,9 @@ type Dot struct {
 	W     *bufio.Writer
 	state int
 }
+
+// dotcrlf is the end of data line.
+var dotcrlf = []byte(".\r\n")
 
 const (
 	wstateBegin     = iota // starting state
@@ -104,7 +105,7 @@ func (d *Dot) Write(b []byte) (n int, err error) {
 				if _, err = bw.Write(p[:pLen-1]); err != nil {
 					return n, err
 				}
-				if _, err = bw.Write(deltasmtp.Crnl); err != nil {
+				if _, err = bw.Write(crlf); err != nil {
 					return n, err
 				}
 			}
@@ -131,7 +132,7 @@ func (d *Dot) Close() error {
 			return err
 		}
 	}
-	if _, err := bw.Write(deltasmtp.Dotcrnl); err != nil {
+	if _, err := bw.Write(dotcrlf); err != nil {
 		return err
 	}
 	return bw.Flush()

@@ -3,15 +3,6 @@ package deltasmtp
 
 import "time"
 
-var (
-	// Crnl \r\n
-	Crnl = []byte{'\r', '\n'}
-	// Dotcrnl .\r\n
-	Dotcrnl = []byte{'.', '\r', '\n'}
-	// Crlfdot \r\n.
-	Crlfdot = []byte{'\r', '\n', '.'}
-)
-
 // BodyType describes the type of the body.
 type BodyType string
 
@@ -34,9 +25,12 @@ const (
 	DSNReturnHeaders DSNReturn = "HDRS"
 )
 
-// MailOptions contains parameters for the MAIL command.
+// MailOptions contains parameters for the MAIL command, received by the server
+// and sent by the client.
 type MailOptions struct {
-	// Value of BODY= argument, 7BIT, 8BITMIME or BINARYMIME.
+	// Value of BODY= argument, 7BIT, 8BITMIME or BINARYMIME. If it is empty, the
+	// client sends BODY=8BITMIME if the server supports it. The client refuses
+	// BINARYMIME, it can't send binary content.
 	Body BodyType
 
 	// Size of the body. Can be 0 if not specified by client.
@@ -48,9 +42,10 @@ type MailOptions struct {
 	// with TLS.
 	RequireTLS bool
 
-	// The message envelope or message header contains UTF-8-encoded strings.
-	// This flag is set by SMTPUTF8-aware (RFC 6531) client.
-	UTF8 bool
+	// SMTPUTF8 is the SMTPUTF8 parameter (RFC 6531): the message envelope or
+	// message header contains UTF-8-encoded strings. The client refuses it if
+	// the server doesn't support it.
+	SMTPUTF8 bool
 
 	// Value of RET= argument, FULL or HDRS.
 	Return DSNReturn
@@ -77,11 +72,13 @@ type MailOptions struct {
 	MTPriority *int
 }
 
-// VrfyOptions contains parameters for the VRFY command.
+// VrfyOptions contains parameters for the VRFY command, received by the server
+// and sent by the client.
 type VrfyOptions struct {
-	// The message envelope or message header contains UTF-8-encoded strings.
-	// This flag is set by SMTPUTF8-aware (RFC 6531) client.
-	UTF8 bool
+	// SMTPUTF8 is the SMTPUTF8 parameter (RFC 6531): the address and the reply
+	// may contain UTF-8 strings. The client refuses it if the server doesn't
+	// support it.
+	SMTPUTF8 bool
 }
 
 // DSNNotify describes the DSN notify.

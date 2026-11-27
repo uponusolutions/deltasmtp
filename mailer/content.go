@@ -38,7 +38,7 @@ func (m content) size() int {
 	if m.r == nil {
 		return len(m.data) + len(m.str)
 	}
-	if l, ok := m.r.(Len); ok {
+	if l, ok := m.r.(interface{ Len() int }); ok {
 		return l.Len()
 	}
 	return 0
@@ -58,13 +58,14 @@ func (m content) writeTo(w io.Writer) error {
 		return err
 	}
 
-	buf := getCopyBuffer()
-	defer copyBuffers.Put(buf)
 	if m.r != nil {
-		_, err := io.CopyBuffer(w, m.r, *buf)
+		_, err := io.Copy(w, m.r) // the content implements io.ReaderFrom, no buffer is allocated
 		return err
 	}
+
 	// []byte(m.str), also by io.WriteString, would copy the whole message.
+	buf := getCopyBuffer()
+	defer copyBuffers.Put(buf)
 	for s := m.str; len(s) > 0; {
 		n := copy(*buf, s)
 		if _, err := w.Write((*buf)[:n]); err != nil {
@@ -75,7 +76,7 @@ func (m content) writeTo(w io.Writer) error {
 	return nil
 }
 
-// copyBuffers avoids that io.Copy allocates 32 KB for every message.
+// copyBuffers holds the buffers to write a string message without copying it at once.
 var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {

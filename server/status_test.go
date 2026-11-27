@@ -21,11 +21,11 @@ func TestServer_VerifyReplies(t *testing.T) {
 
 	expect(t, c, scanner, "VRFY <alice@example.org>", "252 2.5.0 ")
 
-	be.verifyStatus = deltasmtp.NewStatusS(250, deltasmtp.EnhancedCode{2, 1, 5}, "Alice <alice@example.org>")
+	be.verifyStatus = deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 1, 5}, "Alice <alice@example.org>")
 	expect(t, c, scanner, "VRFY <alice@example.org>", "250 2.1.5 Alice <alice@example.org>")
 
 	be.verifyStatus = nil
-	be.verifyErr = deltasmtp.NewStatusS(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()
+	be.verifyErr = deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()
 	expect(t, c, scanner, "VRFY <bob@example.org>", "550 5.1.1 No such user")
 
 	expect(t, c, scanner, "NOOP", "250 ")
@@ -39,7 +39,7 @@ func TestServer_VerifyPositiveErrorCloses(t *testing.T) {
 		_ = c.Close()
 	}()
 
-	be.verifyErr = deltasmtp.NewStatusS(250, deltasmtp.NoEnhancedCode, "yes").Err()
+	be.verifyErr = deltasmtp.NewStatus(250, deltasmtp.NoEnhancedCode, "yes").Err()
 	expect(t, c, scanner, "VRFY <alice@example.org>", "421 4.4.0 ")
 	require.False(t, scanner.Scan(), "connection must be closed")
 }
@@ -47,7 +47,7 @@ func TestServer_VerifyPositiveErrorCloses(t *testing.T) {
 // A positive status returned as error by Mail isn't a success, it is handled
 // like any other error.
 func TestServer_MailPositiveStatusErrorRejects(t *testing.T) {
-	be := &backend{userErr: deltasmtp.NewStatusS(250, deltasmtp.EnhancedCode{2, 0, 0}, "Fine").Err()}
+	be := &backend{userErr: deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, "Fine").Err()}
 	_, s, c, scanner := testServerAuthenticated(t, be)
 	defer func() {
 		_ = s.Close()

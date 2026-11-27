@@ -1,6 +1,9 @@
-package mailer
-
-// Copied from golang/go and modified see multiReader
+// Package multireader concatenates readers like io.MultiReader, but the result
+// keeps Len and WriteTo of its parts. A message reader with Len is announced
+// with SIZE by the mailer, WriteTo writes every part at once.
+//
+// Copied from golang/go and modified, see multiReader.
+package multireader
 
 import (
 	"bytes"
@@ -8,16 +11,16 @@ import (
 	"io"
 )
 
-// ReaderWriteToLen extends io.Reader with Len and WriteTo.
-type ReaderWriteToLen interface {
+// Reader extends io.Reader with Len and WriteTo.
+type Reader interface {
 	io.Reader
 	io.WriterTo
 	Len() int
 }
 
-// Modified from https://github.com/golang/go/blob/master/src/io/multi_test.go
+// Modified from https://github.com/golang/go/blob/master/src/io/multi.go
 type multiReader struct {
-	readers []ReaderWriteToLen
+	readers []Reader
 }
 
 type eofReader struct{}
@@ -81,37 +84,37 @@ func (mr *multiReader) Len() int {
 	return length
 }
 
-// MultiReader is a utility struct to ease MultiReader creation.
-type MultiReader struct {
-	readers []ReaderWriteToLen
+// Builder collects readers to concatenate.
+type Builder struct {
+	readers []Reader
 }
 
-// AddReader adds the next readers to the factory.
-// The new [MultiReader] takes ownership of the Readers,
-func (mrf *MultiReader) AddReader(readers ...ReaderWriteToLen) {
+// AddReader adds the next readers.
+// The Reader of the builder takes ownership of them.
+func (mrf *Builder) AddReader(readers ...Reader) {
 	mrf.readers = append(mrf.readers, readers...)
 }
 
-// AddBytes adds the multiple byte slices to the factory.
-// The new [MultiReader] takes ownership of the bytes,
-func (mrf *MultiReader) AddBytes(arrbytes ...[]byte) {
+// AddBytes adds the byte slices as the next readers.
+// The Reader of the builder takes ownership of them.
+func (mrf *Builder) AddBytes(arrbytes ...[]byte) {
 	for _, reader := range arrbytes {
 		mrf.readers = append(mrf.readers, bytes.NewBuffer(reader))
 	}
 }
 
-// Reader creates a MultiReader from all added readers.
-func (mrf *MultiReader) Reader() ReaderWriteToLen {
+// Reader returns the concatenation of all added readers and empties the builder.
+func (mrf *Builder) Reader() Reader {
 	if len(mrf.readers) == 0 {
 		return eofReader{}
 	}
 
-	var reader ReaderWriteToLen
+	var reader Reader
 
 	if len(mrf.readers) == 1 {
 		reader = mrf.readers[0]
 	} else {
-		reader = NewMultiReader(mrf.readers...)
+		reader = New(mrf.readers...)
 	}
 
 	// reset state
@@ -120,11 +123,11 @@ func (mrf *MultiReader) Reader() ReaderWriteToLen {
 	return reader
 }
 
-// NewMultiReader returns a Reader that's the logical concatenation of
+// New returns a Reader that's the logical concatenation of
 // the provided input readers. They're read sequentially. Once all
 // inputs have returned EOF, Read will return EOF.  If any of the readers
 // return a non-nil, non-EOF error, Read will return that error.
-// The new [Reader] takes ownership of the Readers,
-func NewMultiReader(readers ...ReaderWriteToLen) ReaderWriteToLen {
+// The new Reader takes ownership of the readers.
+func New(readers ...Reader) Reader {
 	return &multiReader{readers}
 }

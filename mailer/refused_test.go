@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/resolve"
 )
@@ -63,7 +64,7 @@ func TestMailer_RefusedMail(t *testing.T) {
 			m := New(opts...)
 			t.Cleanup(func() { _ = m.Terminate() })
 
-			_, err := m.SendAdvanced(t.Context(), "alice@internal.com", client.MailOptions{RequireTLS: true},
+			_, err := m.SendAdvanced(t.Context(), "alice@internal.com", deltasmtp.MailOptions{RequireTLS: true},
 				[]string{"bob@external.com"}, nil, "Hello World!\r\n")
 			require.ErrorIs(t, err, client.ErrRefused)
 

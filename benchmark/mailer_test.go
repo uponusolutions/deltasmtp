@@ -3,7 +3,6 @@ package benchmark
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"embed"
 	"io"
 	"log/slog"
@@ -32,10 +31,6 @@ func (*backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context
 
 type session struct{}
 
-func (session) Logger(_ context.Context) *slog.Logger {
-	return nil
-}
-
 func (session) AuthMechanisms(_ context.Context) []string {
 	return []string{"PLAIN"}
 }
@@ -49,14 +44,6 @@ func (session) Reset(ctx context.Context, _ bool) (context.Context, error) {
 }
 
 func (session) Close(_ context.Context, _ error) {
-}
-
-func (session) STARTTLS(_ context.Context, tls *tls.Config) (*tls.Config, error) {
-	return tls, nil
-}
-
-func (session) Verify(_ context.Context, _ string, _ *deltasmtp.VrfyOptions) (*deltasmtp.Status, error) {
-	return nil, nil
 }
 
 func (session) Mail(_ context.Context, _ string, _ *deltasmtp.MailOptions) error {
@@ -158,11 +145,11 @@ type clientConfig struct {
 var clientConfigs = []clientConfig{
 	{
 		name: "NoPipelining",
-		opts: []client.Option{client.WithPipelining(false)},
+		opts: []client.Option{client.WithEnablePIPELINING(false)},
 	},
 	{
 		name: "Pipelining",
-		opts: []client.Option{client.WithPipelining(true)},
+		opts: []client.Option{client.WithEnablePIPELINING(true)},
 	},
 }
 

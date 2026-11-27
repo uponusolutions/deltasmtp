@@ -26,7 +26,7 @@ type transaction struct {
 // recipient was rejected, the connection may be closed then (e.g. Postfix's error limit),
 // the next transaction connects again. On an error the transaction is ended or the
 // connection closed, errRenew asks to send it on a new connection.
-func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
+func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
 	msg content,
 ) (*deltasmtp.Status, error) {
 	c := t.c
@@ -45,7 +45,7 @@ func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []
 		return nil, nil
 	}
 
-	if err = msg.writeTo(w.Writer()); err != nil {
+	if err = msg.writeTo(w); err != nil {
 		// Partly sent, the connection can't be reused. A rejected BDAT chunk would leave it
 		// in sync, but can't be told apart from a *deltasmtp.StatusError returned by a reader.
 		return nil, errors.Join(err, c.client.Close())
@@ -63,7 +63,7 @@ func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []
 // A recipient rejected for too many recipients (e.g. Postfix without RCPTMAX) stops
 // further RCPTs, is deferred and the accepted ones are learned as limit.
 // The transaction may be left open, the caller has to end it.
-func (t *transaction) prepare(from string, mailOptions *client.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
+func (t *transaction) prepare(from string, mailOptions *deltasmtp.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
 	size int,
 ) (*client.ContentCloser, error) {
 	c := t.c
@@ -123,7 +123,7 @@ func (t *transaction) prepare(from string, mailOptions *client.MailOptions, rcpt
 		}
 		w, err = c.client.Content(size)
 	}
-	if err == nil && w == nil { // pipelined, an error clears the DATA response
+	if errors.Is(err, client.ErrContentPending) { // pipelined, an error clears the DATA response
 		if err = t.flush(len(t.rcpts)); err == nil {
 			w, err = t.contentResponse(size)
 		}
@@ -207,7 +207,7 @@ func tooManyRcpts(err error) bool {
 // clearResponses reads the pending responses after err, if still connected.
 func (c *Mailer) clearResponses(err error) error {
 	if c.client.Connected() {
-		if errClear := c.client.ClearResponses(0); errClear != nil {
+		if errClear := c.client.ClearResponses(); errClear != nil {
 			return errors.Join(err, errClear)
 		}
 	}

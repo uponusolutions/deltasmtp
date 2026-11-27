@@ -34,7 +34,7 @@ var backend = testserver.Backend{
 	Mails: sync.Map{},
 	Rcpt: func(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
 		if strings.HasPrefix(to, "notfound") {
-			return deltasmtp.NewStatusS(550, deltasmtp.NoEnhancedCode, "not found "+to).Err()
+			return deltasmtp.NewStatus(550, deltasmtp.NoEnhancedCode, "not found "+to).Err()
 		}
 		return nil
 	},
@@ -116,7 +116,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestClient_DisconnectTwicePipeline(t *testing.T) {
-	c := New(withTestServer(addr[0]), WithBasic(client.WithPipelining(true)))
+	c := New(withTestServer(addr[0]), WithBasic(client.WithEnablePIPELINING(true)))
 	require.NoError(t, c.Connect(t.Context()))
 	require.NoError(t, c.Terminate())
 	require.NoError(t, c.Disconnect())
@@ -159,7 +159,7 @@ func TestClient_ChunkingErrors(t *testing.T) {
 
 	assert.NoError(t, c.Disconnect())
 
-	c = New(withTestServer(addr[0]), WithBasic(client.WithChunking(false)))
+	c = New(withTestServer(addr[0]), WithBasic(client.WithEnableCHUNKING(false)))
 	require.NotNil(t, c)
 
 	require.NoError(t, c.Connect(context.Background()))
@@ -199,9 +199,9 @@ func TestClient_SendMailAutoconnect(t *testing.T) {
 func TestClient_SendMail(t *testing.T) {
 	for i, sa := range addr {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			basic := WithBasic(client.WithPipelining(false))
+			basic := WithBasic(client.WithEnablePIPELINING(false))
 			if i == 1 {
-				basic = WithBasic(client.WithReaderSize(1), client.WithWriterSize(1), client.WithPipelining(true))
+				basic = WithBasic(client.WithReaderSize(1), client.WithWriterSize(1), client.WithEnablePIPELINING(true))
 			}
 
 			c := New(withTestServer(sa), basic)
@@ -242,7 +242,7 @@ func TestClient_SendMailDirect(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[0]),
-		WithBasic(client.WithPipelining(false)),
+		WithBasic(client.WithEnablePIPELINING(false)),
 	)
 	require.NoError(t, err)
 
@@ -264,7 +264,7 @@ func TestClient_SendMailDirectPipelining(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[0]),
-		WithBasic(client.WithPipelining(true)),
+		WithBasic(client.WithEnablePIPELINING(true)),
 	)
 	require.NoError(t, err)
 
@@ -297,7 +297,7 @@ func TestClient_SendMailDirectManyRcptsPipelining(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[2]),
-		WithBasic(client.WithPipelining(true)),
+		WithBasic(client.WithEnablePIPELINING(true)),
 		WithMaxRecipients(0),
 	)
 	require.NoError(t, err)
@@ -315,9 +315,9 @@ func TestClient_SendMailRcptMaxSplitsTransactions(t *testing.T) {
 			from := "alice@internal.com"
 			recipients := makeEmails(1001)
 
-			basic := WithBasic(client.WithPipelining(true))
+			basic := WithBasic(client.WithEnablePIPELINING(true))
 			if i == 1 {
-				basic = WithBasic(client.WithReaderSize(1), client.WithWriterSize(1), client.WithPipelining(true))
+				basic = WithBasic(client.WithReaderSize(1), client.WithWriterSize(1), client.WithEnablePIPELINING(true))
 			}
 
 			res, err := Send(
@@ -355,7 +355,7 @@ func TestClient_SendMailDirectFailPipelining(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[0]),
-		WithBasic(client.WithPipelining(true)),
+		WithBasic(client.WithEnablePIPELINING(true)),
 	)
 	require.NoError(t, err)
 
@@ -377,7 +377,7 @@ func TestClient_SendMailDirectAllRejectedPipelining(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[0]),
-		WithBasic(client.WithPipelining(true)),
+		WithBasic(client.WithEnablePIPELINING(true)),
 	)
 	require.NoError(t, err)
 
@@ -399,7 +399,7 @@ var pipeliningCases = []struct {
 func sendReport(t *testing.T, rcpts []string, pipelining bool) Report {
 	t.Helper()
 
-	opts := []Option{withTestServer(addr[0]), WithBasic(client.WithPipelining(pipelining))}
+	opts := []Option{withTestServer(addr[0]), WithBasic(client.WithEnablePIPELINING(pipelining))}
 
 	res, err := Send(
 		context.Background(),
@@ -494,7 +494,7 @@ func TestClient_SendMailPartiallyRejectedManyRcpts(t *testing.T) {
 			rcpts,
 			"Hello World!",
 			withTestServer(addr[2]),
-			WithBasic(client.WithPipelining(true)),
+			WithBasic(client.WithEnablePIPELINING(true)),
 			WithMaxRecipients(0),
 		)
 		require.NoError(t, err)
@@ -584,7 +584,7 @@ func TestClient_SendMailDirectFail(t *testing.T) {
 		recipients,
 		data,
 		withTestServer(addr[0]),
-		WithBasic(client.WithPipelining(false)),
+		WithBasic(client.WithEnablePIPELINING(false)),
 	)
 	require.Len(t, rec.Failures, 1)
 	require.Equal(t, []string{"notfound@external.com"}, rec.Failures[0].Rcpts)
@@ -642,7 +642,7 @@ func TestClient_SendMailUTF8Force(t *testing.T) {
 	_, err := c.SendAdvanced(
 		context.Background(),
 		from,
-		client.MailOptions{SMTPUTF8: true},
+		deltasmtp.MailOptions{SMTPUTF8: true},
 		recipients,
 		nil,
 		data,
@@ -651,7 +651,7 @@ func TestClient_SendMailUTF8Force(t *testing.T) {
 }
 
 func TestClient_AllRejectedKeepsConnection(t *testing.T) {
-	c := New(withTestServer(addr[0]), WithBasic(client.WithPipelining(true)))
+	c := New(withTestServer(addr[0]), WithBasic(client.WithEnablePIPELINING(true)))
 
 	require.NoError(t, c.Connect(t.Context()))
 	t.Cleanup(func() { _ = c.Terminate() })
@@ -667,7 +667,7 @@ func TestClient_AllRejectedKeepsConnection(t *testing.T) {
 }
 
 func TestClient_AllRejectedChunkingKeepsConnection(t *testing.T) {
-	c := New(withTestServer(addr[2]), WithBasic(client.WithPipelining(true)))
+	c := New(withTestServer(addr[2]), WithBasic(client.WithEnablePIPELINING(true)))
 
 	require.NoError(t, c.Connect(t.Context()))
 	t.Cleanup(func() { _ = c.Terminate() })
@@ -768,17 +768,17 @@ func TestSendAdvancedSize(t *testing.T) {
 	t.Cleanup(func() { _ = c.Terminate() })
 
 	msg := "Subject: a\r\n\r\nbody\r\n"
-	send := func(opts client.MailOptions) {
+	send := func(opts deltasmtp.MailOptions) {
 		_, err := c.SendAdvanced(t.Context(), "a@example.org", opts, []string{"b@example.org"}, nil,
 			msg)
 		require.NoError(t, err)
 	}
 
 	// Taken from in if not set.
-	send(client.MailOptions{})
+	send(deltasmtp.MailOptions{})
 	assert.Equal(t, int64(len(msg)), size.Load())
 
-	send(client.MailOptions{Size: 99})
+	send(deltasmtp.MailOptions{Size: 99})
 	assert.Equal(t, int64(99), size.Load())
 }
 

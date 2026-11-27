@@ -25,6 +25,10 @@ var (
 	// or an extension the server doesn't support. Nothing was sent, the connection is unchanged.
 	// Check with errors.Is, the error text names the reason.
 	ErrRefused = errors.New("smtp: command refused by the client")
+	// ErrContentPending is returned by Content and Data instead of a writer if pipelining
+	// is active: the writer is returned by ContentResponse or DataResponse once the
+	// pending responses are read. It isn't a failure, the transaction goes on.
+	ErrContentPending = errors.New("smtp: content pending, the writer follows the pending responses")
 	// ErrContentClosed means the content was written after it was closed.
 	ErrContentClosed = smtpwriter.ErrClosed
 )

@@ -80,10 +80,6 @@ type session struct {
 	msg *message
 }
 
-func (*session) Logger(_ context.Context) *slog.Logger {
-	return nil
-}
-
 func (s *session) AuthMechanisms(_ context.Context) []string {
 	if s.backend.authDisabled {
 		return nil
@@ -116,10 +112,6 @@ func (s *session) Close(_ context.Context, err error) {
 	if s.backend.closeErrors != nil {
 		s.backend.closeErrors <- err
 	}
-}
-
-func (*session) STARTTLS(_ context.Context, tls *tls.Config) (*tls.Config, error) {
-	return tls, nil
 }
 
 func (s *session) Verify(_ context.Context, _ string, _ *deltasmtp.VrfyOptions) (*deltasmtp.Status, error) {
@@ -368,9 +360,10 @@ func TestServerAcceptErrorHandling(t *testing.T) {
 	l.Send(temporaryError)
 	permanentError := newMockError("permanent mock error", false)
 	l.Send(permanentError)
-	_ = s.Close()
 
+	// Serve returns nil instead if the server is closed before it handles the error.
 	require.ErrorIs(t, <-done, permanentError)
+	_ = s.Close()
 	require.Contains(t, errorLog.String(), temporaryError.String())
 }
 
@@ -996,7 +989,7 @@ func TestServer_Chunking_Reset(t *testing.T) {
 // a failed BDAT transfer must not end the next one after its first chunk, a
 // DATA rejected before the 354 reply must not suppress it for the next one.
 func TestServer_MessagesInOneSession(t *testing.T) {
-	failed := deltasmtp.NewStatusS(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
+	failed := deltasmtp.NewStatus(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
 	be := &backend{dataErrQueue: []error{failed, nil, failed, nil, nil, nil}}
 	be, s, c, scanner := testServerAuthenticated(t, be, server.WithEnableCHUNKING(true))
 	defer func() {
@@ -1097,7 +1090,7 @@ func TestServer_Chunking_EarlyError(t *testing.T) {
 		_ = c.Close()
 	}()
 
-	be.dataErr = deltasmtp.NewStatusS(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
+	be.dataErr = deltasmtp.NewStatus(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
 
 	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
 	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
@@ -1114,7 +1107,7 @@ func TestServer_Chunking_EarlyErrorDuringChunk(t *testing.T) {
 		_ = c.Close()
 	}()
 
-	be.dataErr = deltasmtp.NewStatusS(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
+	be.dataErr = deltasmtp.NewStatus(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
 
 	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
 	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
@@ -1676,7 +1669,7 @@ func TestServer_DataTimeoutClearedAfterTransfer(t *testing.T) {
 // TestServer_MultiDigitEnhancedCode checks that a backend's enhanced code with a
 // multi-digit detail (RFC 3463, e.g. Gmail's 5.7.26) goes out unchanged on every line.
 func TestServer_MultiDigitEnhancedCode(t *testing.T) {
-	rejected := deltasmtp.NewStatusM(550, deltasmtp.EnhancedCode{5, 7, 26}, []string{"DMARC", "policy"}).Err()
+	rejected := deltasmtp.NewStatusLines(550, deltasmtp.EnhancedCode{5, 7, 26}, []string{"DMARC", "policy"}).Err()
 	_, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 0)
 
 	expect(t, c, scanner, "DATA", "354 ")
@@ -1703,4 +1696,36 @@ func TestServer_CommandTimeoutUnreadReplies(t *testing.T) {
 		}
 	}
 	t.Fatal("Expected the command timeout to close the connection")
+}
+
+// minimalSession implements only the required Session methods.
+type minimalSession struct{}
+
+func (minimalSession) Reset(ctx context.Context, _ bool) (context.Context, error) { return ctx, nil }
+
+func (minimalSession) Close(_ context.Context, _ error) {}
+
+func (minimalSession) Mail(_ context.Context, _ string, _ *deltasmtp.MailOptions) error { return nil }
+
+func (minimalSession) Rcpt(_ context.Context, _ string, _ *deltasmtp.RcptOptions) error { return nil }
+
+func (minimalSession) Data(_ context.Context, r func() io.Reader) (string, error) {
+	_, err := io.Copy(io.Discard, r())
+	return "", err
+}
+
+// A session without the optional interfaces offers no AUTH and answers VRFY with 252.
+func TestServerSessionDefaults(t *testing.T) {
+	be := server.BackendFunc(func(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
+		return ctx, minimalSession{}, nil
+	})
+	_, s, c, scanner := testServerGreeted(t, nil, server.WithBackend(be))
+	defer func() { _ = s.Close() }()
+
+	require.Equal(t, "250-localhost greets localhost", send(t, c, scanner, "EHLO localhost"))
+	for capability := range readCaps(t, c, scanner) {
+		require.False(t, strings.HasPrefix(capability, "AUTH"), "unexpected capability %q", capability)
+	}
+	expect(t, c, scanner, "AUTH PLAIN", "502 ")
+	expect(t, c, scanner, "VRFY <a@example.com>", "252 ")
 }

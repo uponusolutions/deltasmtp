@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/resolve"
 )
 
@@ -94,7 +93,7 @@ func (v *Verifier) verify(ctx context.Context, addr string) error {
 			v.accepted++
 		}
 	} else {
-		err = c.cmd(c.client.Verify(addr, &client.VrfyOptions{SMTPUTF8: c.supportsUTF8()}), c.client.VerifyResponse)
+		err = c.cmd(c.client.Verify(addr, &deltasmtp.VrfyOptions{SMTPUTF8: c.supportsUTF8()}), c.client.VerifyResponse)
 	}
 	if err != nil && (!isRejection(err) || v.mode == VerifyVrfy && unsupported(err)) {
 		v.dispose()
@@ -127,7 +126,7 @@ func (v *Verifier) begin(ctx context.Context) error {
 
 	if v.mode == VerifyRcpt {
 		v.accepted = 0
-		switch err := c.mail(v.from, &client.MailOptions{SMTPUTF8: c.supportsUTF8()}, true); {
+		switch err := c.mail(v.from, &deltasmtp.MailOptions{SMTPUTF8: c.supportsUTF8()}, true); {
 		case errors.Is(err, errRenew):
 			return v.begin(ctx)
 		case err != nil:

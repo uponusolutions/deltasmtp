@@ -41,13 +41,14 @@ type Failure struct {
 	Rcpts []string
 }
 
-// Result contains Servers and Fails of an recipients server resolve.
+// Result contains the servers of the resolved recipients and the failures of the others.
 type Result struct {
 	Servers  []Server
 	Failures []Failure
 }
 
-func (r *Result) Error() error {
+// Err returns the failures joined as one error, nil if there are none.
+func (r *Result) Err() error {
 	fails := make([]error, len(r.Failures))
 	for i, fail := range r.Failures {
 		fails[i] = fmt.Errorf("error for %s: %w", fail.Rcpts, fail.Error)

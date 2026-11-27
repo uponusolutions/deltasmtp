@@ -160,7 +160,7 @@ func (c *Mailer) ServerName() string {
 
 // mail sends MAIL, counted against the transaction limit, see mailError for the errors.
 // wait reads a pipelined response as well, otherwise it has to be passed to mailError.
-func (c *Mailer) mail(from string, opts *client.MailOptions, wait bool) error {
+func (c *Mailer) mail(from string, opts *deltasmtp.MailOptions, wait bool) error {
 	c.transactions++
 	err := c.client.Mail(from, opts)
 	if wait {

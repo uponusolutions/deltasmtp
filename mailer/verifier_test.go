@@ -45,7 +45,7 @@ func newVerifyServer(t *testing.T, pipelining bool) (*tester.FakeServer, []Optio
 	return srv, []Option{
 		WithServerAddresses(addr),
 		WithSecurity(SecurityPlain),
-		WithBasic(client.WithPipelining(pipelining)),
+		WithBasic(client.WithEnablePIPELINING(pipelining)),
 	}
 }
 
@@ -297,7 +297,7 @@ func TestVerifier_MaxRecipients(t *testing.T) {
 				addr := startServer(t, be, opts...)
 
 				res, err := Verify(t.Context(), VerifyRcpt, "alice@internal.com", rcpts,
-					withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithPipelining(pipelining)))
+					withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithEnablePIPELINING(pipelining)))
 				require.NoError(t, err)
 				assert.Equal(t, accepted, res.Accepted)
 				require.Len(t, res.Failures, 2)

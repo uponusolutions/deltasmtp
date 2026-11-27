@@ -59,12 +59,14 @@ CI runs the benchmarks on every push to `main` and tracks them over time:
 
 | Package | Description |
 | --- | --- |
-| [`smtp`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp) | Shared definitions: `Status`, `MailOptions`, `RcptOptions`, BATV/SRS sender parsing |
+| [`smtp`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp) | Shared definitions: `Status`, `MailOptions`, `RcptOptions`, `VrfyOptions` |
 | [`mailer`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/mailer) | High-level client: connection reuse, security, auth, sending to many servers |
 | [`client`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/client) | Low-level client, one method per SMTP command |
 | [`server`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/server) | SMTP server built around a `Backend`/`Session` pair |
 | [`resolve`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/resolve) | MX lookup that groups recipients by target server |
 | [`tester`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/tester) | Test utilities: fake connections, certificates, in-memory server |
+| [`multireader`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/multireader) | Concatenated message readers that keep `Len` (announced with SIZE) |
+| [`sender`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/sender) | BATV/SRS sender parsing |
 
 Runnable [examples](https://github.com/uponusolutions/deltasmtp/tree/main/examples):
 [`send`](examples/send/main.go) delivers a mail via MX or a relay,
@@ -197,9 +199,13 @@ if err := s.ListenAndServe(ctx); err != nil {
 Errors returned from session methods are sent to the client. Return a
 `*deltasmtp.StatusError` with a negative (4xx or 5xx) reply to control the reply
 code, enhanced code and (multi-line) text, e.g.
-`deltasmtp.NewStatusS(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()`;
+`deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()`;
 any other error becomes a generic failure and is logged through the session
-logger. `Session.Verify` returns a positive `*deltasmtp.Status` to answer VRFY,
+logger. A session may implement the optional `server.LoggerSession`,
+`server.VerifySession`, `server.AuthSession` and `server.STARTTLSSession`;
+without them the server's logger is used, VRFY is answered with 252, no AUTH
+mechanism is offered and STARTTLS uses the server's TLS config.
+`VerifySession.Verify` returns a positive `*deltasmtp.Status` to answer VRFY,
 `nil` answers 252.
 
 `server.WithEnforceSecureConnection` rejects everything except NOOP, EHLO,
@@ -247,11 +253,11 @@ Exchange Online outgoing connectors.
 
 The hot paths are the dot and BDAT readers and writers, which stream without
 copying the whole message into memory. The client picks BDAT over DATA when the
-server advertises CHUNKING; `client.WithChunking` turns BDAT on or off and
+server advertises CHUNKING; `client.WithEnableCHUNKING` turns BDAT on or off and
 `client.WithChunkingBufferSize` (2 MiB by default, 0 disables buffering) controls
 how messages of unknown size are coalesced into chunks. Pipelining removes a
 round trip per command in both the mailer and the server; the client uses it
-whenever the server advertises PIPELINING, `client.WithPipelining(false)` turns
+whenever the server advertises PIPELINING, `client.WithEnablePIPELINING(false)` turns
 it off.
 
 A message of known size (anything with a `Len() int`, such as

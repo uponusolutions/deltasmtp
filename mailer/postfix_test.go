@@ -143,7 +143,7 @@ func newPostfixServer(t *testing.T, pipelining bool, cfg postfix) (*tester.FakeS
 	return srv, []Option{
 		WithServerAddresses(srv.Listen(t)),
 		WithSecurity(SecurityPlain),
-		WithBasic(client.WithPipelining(pipelining)),
+		WithBasic(client.WithEnablePIPELINING(pipelining)),
 	}
 }
 

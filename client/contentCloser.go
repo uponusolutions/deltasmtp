@@ -26,6 +26,18 @@ type ContentCloser struct {
 // so a new connection does not have to allocate (and zero) its own.
 var chunkingBuffers sync.Pool
 
+// copyBuffers holds the buffers of ReadFrom, it would allocate 32 KB for every
+// message otherwise.
+var copyBuffers sync.Pool
+
+func getCopyBuffer() *[]byte {
+	if b, ok := copyBuffers.Get().(*[]byte); ok {
+		return b
+	}
+	b := make([]byte, 32<<10)
+	return &b
+}
+
 // getChunkingBuffer returns a buffer of at least size bytes from the pool,
 // or a new one. A pooled buffer that is too small is left to the GC.
 func getChunkingBuffer(size int) *[]byte {
@@ -36,26 +48,48 @@ func getChunkingBuffer(size int) *[]byte {
 	return &b
 }
 
-// Writer returns inner io.Writer which possible implement more methods (e.g. ReadFrom)
-func (d *ContentCloser) Writer() io.Writer {
-	return d.writer
+// Write writes p as part of the message.
+func (d *ContentCloser) Write(p []byte) (int, error) {
+	if err := d.writable(); err != nil {
+		return 0, err
+	}
+	n, err := d.writer.Write(p)
+	d.writeFailed(err)
+	return n, err
 }
 
-// Write writes do underlying writer.
-func (d *ContentCloser) Write(p []byte) (n int, err error) {
+// ReadFrom writes the message read from r, it implements io.ReaderFrom. Like
+// io.Copy it prefers WriteTo of r, otherwise r is read into the chunk buffer
+// (chunking without a known size) or a pooled buffer.
+func (d *ContentCloser) ReadFrom(r io.Reader) (int64, error) {
+	if err := d.writable(); err != nil {
+		return 0, err
+	}
+	buf := getCopyBuffer()
+	defer copyBuffers.Put(buf)
+	n, err := io.CopyBuffer(d.writer, r, *buf)
+	d.writeFailed(err)
+	return n, err
+}
+
+// writable returns why the message can't be written anymore, nil if it can.
+func (d *ContentCloser) writable() error {
 	if d.closed {
-		return 0, ErrContentClosed
+		return ErrContentClosed
 	}
 	if d.c.session.conn == nil {
-		return 0, ErrNotConnected
+		return ErrNotConnected
 	}
-	n, err = d.writer.Write(p)
-	// The message is only partly sent, the connection can't be used anymore.
-	// A rejected BDAT chunk (*deltasmtp.StatusError) leaves it in sync.
+	return nil
+}
+
+// writeFailed closes the connection after the write error err: the message is
+// only partly sent, the connection can't be used anymore. A rejected BDAT chunk
+// (*deltasmtp.StatusError) leaves it in sync.
+func (d *ContentCloser) writeFailed(err error) {
 	if err != nil && !deltasmtp.IsStatusError(err) {
 		_ = d.c.Close()
 	}
-	return n, err
 }
 
 // CloseWithResponse closes the data closer and returns code, msg.
