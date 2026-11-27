@@ -98,60 +98,26 @@ func decodeUTF8AddrXtext(val string) (string, error) {
 			replaceErr = err
 			return ""
 		}
+		var valid bool
 		switch len(hexpoint) {
 		case 2:
-			switch {
 			// all xtext-specials
-			case 0x01 <= char && char <= 0x09 ||
-				0x11 <= char && char <= 0x19 ||
-				char == 0x10 || char == 0x20 ||
-				char == 0x2B || char == 0x3D || char == 0x7F:
-			// 2-digit forms
-			case char == 0x5C || 0x80 <= char && char <= 0xFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 3-digit forms
+			valid = 0x01 <= char && char <= 0x09 ||
+				0x10 <= char && char <= 0x19 ||
+				char == 0x20 || char == 0x2B || char == 0x3D || char == 0x7F ||
+				// the other 2-digit forms
+				char == 0x5C || 0x80 <= char && char <= 0xFF
 		case 3:
-			switch {
-			case 0x100 <= char && char <= 0xFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 4-digit forms excluding surrogate
-		case 4:
-			switch {
-			case 0x1000 <= char && char <= 0xD7FF:
-			case 0xE000 <= char && char <= 0xFFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 5-digit forms
+			valid = 0x100 <= char && char <= 0xFFF
+		case 4: // excluding surrogates
+			valid = 0x1000 <= char && char <= 0xD7FF || 0xE000 <= char && char <= 0xFFFF
 		case 5:
-			switch {
-			case 0x1_0000 <= char && char <= 0xF_FFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 6-digit forms
+			valid = 0x1_0000 <= char && char <= 0xF_FFFF
 		case 6:
-			switch {
-			case 0x10_0000 <= char && char <= 0x10_FFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// the other invalid forms
-		default:
+			valid = 0x10_0000 <= char && char <= 0x10_FFFF
+		default: // the other invalid forms
+		}
+		if !valid {
 			replaceErr = errors.New("illegal hexpoint:" + hexpoint)
 			return ""
 		}

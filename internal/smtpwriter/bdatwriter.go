@@ -139,28 +139,17 @@ func (d *Bdat) writeBdat(b []byte, last bool) (n int, err error) {
 	return n, d.read()
 }
 
-// write BDAT <SIZE> \r\n
-func (d *Bdat) bdat(size int, last bool) (err error) {
-	if _, err = d.w.Write(prefix); err != nil {
-		return err
-	}
-
-	if _, err = d.w.Write(strconv.AppendInt(d.w.AvailableBuffer(), int64(size), 10)); err != nil {
-		return err
-	}
-
+// bdat writes the command BDAT <SIZE> [LAST]\r\n
+func (d *Bdat) bdat(size int, last bool) error {
+	b := append(d.w.AvailableBuffer(), prefix...)
+	b = strconv.AppendInt(b, int64(size), 10)
 	if last {
-		if _, err = d.w.Write(lastcrlf); err != nil {
-			return err
-		}
-		return nil
+		b = append(b, lastcrlf...)
+	} else {
+		b = append(b, crlf...)
 	}
-
-	if _, err = d.w.Write(crlf); err != nil {
-		return err
-	}
-
-	return nil
+	_, err := d.w.Write(b)
+	return err
 }
 
 // Close finishes the message: a short message is padded with zero bytes to the

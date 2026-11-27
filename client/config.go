@@ -50,25 +50,6 @@ func DefaultConfig() Config {
 	}
 }
 
-// Security describes how the connection is etablished.
-type Security int32
-
-const (
-	// SecurityPreferStartTLS tries to use StartTls but fallbacks to plain.
-	//
-	// Security note: this is opportunistic TLS and an active attacker can
-	// force the fallback to plain. Any authentication performed afterwards
-	// sends the credentials unencrypted. Use SecurityStartTLS or SecurityTLS
-	// if credentials must never be sent in plain text.
-	SecurityPreferStartTLS Security = 0
-	// SecurityPlain is always just a plain connection.
-	SecurityPlain Security = 1
-	// SecurityTLS does a implicit tls connection.
-	SecurityTLS Security = 2
-	// SecurityStartTLS always does starttls.
-	SecurityStartTLS Security = 3
-)
-
 // Config contains all configuration needed to configure a smtp client.
 type Config struct {
 	localName string // the name to use in HELO/EHLO/LHLO

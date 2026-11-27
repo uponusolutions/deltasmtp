@@ -78,7 +78,11 @@ func (t *Receiver) ReadFullLine() (string, error) {
 //	...
 //	code message line n
 func (t *Receiver) ReadResponse() (*deltasmtp.Status, error) {
-	status, continued, err := t.readFirstCodeLine()
+	line, err := t.ReadFullLine()
+	if err != nil {
+		return nil, err
+	}
+	status, continued, err := parseFirstCodeLine(line)
 	if err != nil {
 		return nil, err
 	}
@@ -125,9 +129,6 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 		return nil
 	}
 
-	var message string
-	var err error
-
 	if appendMessage {
 		// A reply usually arrives at once, the lines already buffered tell how
 		// many to expect instead of growing the slice line by line.
@@ -145,7 +146,12 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 		if t.maxResponseLines > 0 && lines >= t.maxResponseLines {
 			return ErrTooManyResponseLines
 		}
-		continued, message, err = t.readExtraCodeLine(codeString, encCodePart)
+		line, err := t.ReadFullLine()
+		if err != nil {
+			return err
+		}
+		var message string
+		continued, message, err = parseExtraCodeLine(line, codeString, encCodePart)
 		if err != nil {
 			return err
 		}
@@ -154,14 +160,6 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 		}
 	}
 	return nil
-}
-
-func (t *Receiver) readFirstCodeLine() (*deltasmtp.Status, bool, error) {
-	line, err := t.ReadFullLine()
-	if err != nil {
-		return nil, false, err
-	}
-	return parseFirstCodeLine(line)
 }
 
 func parseFirstCodeLine(line string) (*deltasmtp.Status, bool, error) {
@@ -175,29 +173,15 @@ func parseFirstCodeLine(line string) (*deltasmtp.Status, bool, error) {
 	}
 	message := line[4:]
 
-	// all 2xx, 4xx, and 5xx response lines
-	if code >= 300 && code < 400 {
-		return deltasmtp.NewStatusS(code, deltasmtp.NoEnhancedCode, message), continued, nil
+	// all 2xx, 4xx, and 5xx response lines may start with an enhanced code
+	if code < 300 || code >= 400 {
+		if enhPart, rest, ok := strings.Cut(message, " "); ok {
+			if enhCode, ok := parseEnhancedCode(enhPart, code); ok {
+				return deltasmtp.NewStatusS(code, enhCode, rest), continued, nil
+			}
+		}
 	}
-
-	enhPart, rest, ok := strings.Cut(message, " ")
-	if !ok {
-		return deltasmtp.NewStatusS(code, deltasmtp.NoEnhancedCode, message), continued, nil
-	}
-	enhCode, ok := parseEnhancedCode(enhPart, code)
-	if !ok {
-		return deltasmtp.NewStatusS(code, deltasmtp.NoEnhancedCode, message), continued, nil
-	}
-
-	return deltasmtp.NewStatusS(code, enhCode, rest), continued, nil
-}
-
-func (t *Receiver) readExtraCodeLine(codeString string, enhCodePart []byte) (continued bool, message string, err error) {
-	line, err := t.ReadFullLine()
-	if err != nil {
-		return false, "", err
-	}
-	return parseExtraCodeLine(line, codeString, enhCodePart)
+	return deltasmtp.NewStatusS(code, deltasmtp.NoEnhancedCode, message), continued, nil
 }
 
 // parseExtraCodeLine does strict verification like described in RFC 5321

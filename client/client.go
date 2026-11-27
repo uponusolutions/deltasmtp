@@ -25,7 +25,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -310,12 +309,7 @@ func (c *Client) greet() error {
 		return status.Err()
 	}
 
-	if idx := strings.IndexRune(status.Lines[0], ' '); idx >= 0 {
-		c.session.name = status.Lines[0][:idx]
-	} else {
-		c.session.name = status.Lines[0]
-	}
-
+	c.session.name, _, _ = strings.Cut(status.Lines[0], " ")
 	return nil
 }
 
@@ -377,18 +371,13 @@ func (c *Client) cmd(expectCode int, message string) (*deltasmtp.Status, error) 
 
 	c.deadline.Set(c.session.conn, c.cfg.commandTimeout)
 
-	_, err := c.sender.WriteString(message)
-	if err != nil {
+	if _, err := c.sender.WriteString(message); err != nil {
 		return nil, err
 	}
-
-	_, err = c.sender.Write(deltasmtp.Crnl)
-	if err != nil {
+	if _, err := c.sender.Write(deltasmtp.Crnl); err != nil {
 		return nil, err
 	}
-
-	err = c.sender.Flush()
-	if err != nil {
+	if err := c.sender.Flush(); err != nil {
 		return nil, err
 	}
 
@@ -407,13 +396,8 @@ func (c *Client) cmd(expectCode int, message string) (*deltasmtp.Status, error) 
 // cmdValid is a convenience function that sends a command and returns an error if the expected code doesn't match
 // can handle pipelining
 func (c *Client) cmdValid(pType pipeliningType, expectCode int, message string) error {
-	if err := c.cmdBegin(len(message)); err != nil {
-		return err
-	}
-	if _, err := c.sender.WriteString(message); err != nil {
-		return err
-	}
-	return c.cmdEnd(pType, expectCode)
+	_, _ = c.cmdBuffer().WriteString(message) // never fails
+	return c.cmdValidBuffer(pType, expectCode)
 }
 
 // cmdBuffer returns the emptied buffer to build a command in, which is sent by
@@ -425,17 +409,6 @@ func (c *Client) cmdBuffer() *bytes.Buffer {
 
 // cmdValidBuffer is cmdValid for the command built in cmdBuffer.
 func (c *Client) cmdValidBuffer(pType pipeliningType, expectCode int) error {
-	if err := c.cmdBegin(c.cmdBuf.Len()); err != nil {
-		return err
-	}
-	if _, err := c.sender.Write(c.cmdBuf.Bytes()); err != nil {
-		return err
-	}
-	return c.cmdEnd(pType, expectCode)
-}
-
-// cmdBegin prepares sending a command of length n, see cmdValid.
-func (c *Client) cmdBegin(n int) error {
 	if c.session.conn == nil {
 		return ErrNotConnected
 	}
@@ -462,7 +435,7 @@ func (c *Client) cmdBegin(n int) error {
 		// If the buffer can not hold the first request, ignore congestion.
 		// Typically the 4k buffio is enough to make it fast, it don't expect any buffers from tcp.
 		// Outcomment to see TestClient_SendMailDirectManyRcptsPipelining failing.
-		if n+2 > c.sender.Available() && c.session.pipelining.pending > 0 {
+		if c.cmdBuf.Len()+2 > c.sender.Available() && c.session.pipelining.pending > 0 {
 			err := c.sender.Flush()
 			if err != nil {
 				return err
@@ -472,21 +445,15 @@ func (c *Client) cmdBegin(n int) error {
 		}
 	}
 
-	return nil
-}
-
-// cmdEnd finishes sending a command, see cmdValid.
-func (c *Client) cmdEnd(pType pipeliningType, expectCode int) error {
-	_, err := c.sender.Write(deltasmtp.Crnl)
-	if err != nil {
+	c.cmdBuf.Write(deltasmtp.Crnl)
+	if _, err := c.sender.Write(c.cmdBuf.Bytes()); err != nil {
 		return err
 	}
 
 	// Only commands allowed anywhere in a pipelining group stay buffered,
 	// all others need their response now or conclude the group.
 	if !c.PipeliningActive() || pType != pipeliningTypeAnywhere {
-		err = c.sender.Flush()
-		if err != nil {
+		if err := c.sender.Flush(); err != nil {
 			return err
 		}
 	}
@@ -579,16 +546,16 @@ func (c *Client) ehlo() error {
 	if err != nil {
 		return err
 	}
+	// The first line is the greeting, every other one an extension.
 	ext := make(map[string]string, max(len(status.Lines)-1, 0))
-
-	if len(status.Lines) > 1 {
-		for _, line := range status.Lines[1:] {
+	for i, line := range status.Lines {
+		if i > 0 {
 			key, value, _ := strings.Cut(line, " ")
 			ext[key] = value
 		}
 	}
 	c.setExt(ext)
-	return err
+	return nil
 }
 
 // StartTLS sends the STARTTLS command and encrypts all further communication.
@@ -767,11 +734,12 @@ func (c *Client) authAbort(err error) error {
 // to the command. Handling of unsupported options depends on the extension.
 //
 // If server returns an error, it will be of type *deltasmtp.
-//
-//nolint:revive // cognitive-complexity: one branch per MAIL parameter, splitting hides the order.
 func (c *Client) Mail(from string, opts *MailOptions) error {
 	if err := validateLine(from); err != nil {
 		return err
+	}
+	if opts == nil {
+		opts = &MailOptions{}
 	}
 
 	sb := c.cmdBuffer()
@@ -781,24 +749,24 @@ func (c *Client) Mail(from string, opts *MailOptions) error {
 	if _, ok := c.session.ext["8BITMIME"]; ok {
 		sb.WriteString(" BODY=8BITMIME")
 	}
-	if _, ok := c.session.ext["SIZE"]; ok && opts != nil && opts.Size != 0 {
+	if _, ok := c.session.ext["SIZE"]; ok && opts.Size != 0 {
 		var num [20]byte
 		sb.WriteString(" SIZE=")
 		sb.Write(strconv.AppendInt(num[:0], opts.Size, 10))
 	}
-	if opts != nil && opts.RequireTLS {
+	if opts.RequireTLS {
 		if _, ok := c.session.ext["REQUIRETLS"]; !ok {
 			return refusedError("smtp: server does not support REQUIRETLS")
 		}
 		sb.WriteString(" REQUIRETLS")
 	}
-	if opts != nil && opts.SMTPUTF8 {
+	if opts.SMTPUTF8 {
 		if _, ok := c.session.ext["SMTPUTF8"]; !ok {
 			return refusedError("smtp: server does not support SMTPUTF8")
 		}
 		sb.WriteString(" SMTPUTF8")
 	}
-	if _, ok := c.session.ext["DSN"]; ok && opts != nil {
+	if _, ok := c.session.ext["DSN"]; ok {
 		switch opts.Return {
 		case deltasmtp.DSNReturnFull, deltasmtp.DSNReturnHeaders:
 			sb.WriteString(" RET=")
@@ -816,37 +784,33 @@ func (c *Client) Mail(from string, opts *MailOptions) error {
 			sb.WriteString(encodeXtext(opts.EnvelopeID))
 		}
 	}
-	if opts != nil && opts.Auth != nil {
-		if _, ok := c.session.ext["AUTH"]; ok {
-			sb.WriteString(" AUTH=")
-			sb.WriteString(encodeXtext(*opts.Auth))
-		}
-		// We can safely discard parameter if server does not support AUTH.
+	// AUTH and XOORG are discarded if the server doesn't support them.
+	if _, ok := c.session.ext["AUTH"]; ok && opts.Auth != nil {
+		sb.WriteString(" AUTH=")
+		sb.WriteString(encodeXtext(*opts.Auth))
 	}
-
-	if opts != nil && opts.XOORG != nil {
-		if _, ok := c.session.ext["XOORG"]; ok {
-			sb.WriteString(" XOORG=")
-			sb.WriteString(encodeXtext(*opts.XOORG))
-		}
-		// We can safely discard parameter if server does not support AUTH.
+	if _, ok := c.session.ext["XOORG"]; ok && opts.XOORG != nil {
+		sb.WriteString(" XOORG=")
+		sb.WriteString(encodeXtext(*opts.XOORG))
 	}
-	if _, ok := c.session.ext["DELIVERBY"]; ok && opts != nil && opts.DeliverBy != nil {
-		if opts.DeliverBy.Mode == deltasmtp.DeliverByReturn &&
-			(opts.DeliverBy.Seconds < 1 || opts.DeliverBy.Seconds > 999999999) {
+	if _, ok := c.session.ext["DELIVERBY"]; ok && opts.DeliverBy != nil {
+		by := opts.DeliverBy
+		if by.Mode == deltasmtp.DeliverByReturn && (by.Seconds < 1 || by.Seconds > 999999999) {
 			return refusedError("smtp: DELIVERBY mode must be between 1 and 999999999 with return mode")
 		}
-		if opts.DeliverBy.Mode == deltasmtp.DeliverByNotify &&
-			(opts.DeliverBy.Seconds < -999999999 || opts.DeliverBy.Seconds > 999999999) {
+		if by.Mode == deltasmtp.DeliverByNotify && (by.Seconds < -999999999 || by.Seconds > 999999999) {
 			return refusedError("smtp: DELIVERBY mode must be between -999999999 and 999999999 with notify mode")
 		}
-		arg := fmt.Sprintf(" BY=%d;%s", opts.DeliverBy.Seconds, opts.DeliverBy.Mode)
-		if opts.DeliverBy.Trace {
-			arg += "T"
+		var num [20]byte
+		sb.WriteString(" BY=")
+		sb.Write(strconv.AppendInt(num[:0], int64(by.Seconds), 10))
+		sb.WriteString(";")
+		sb.WriteString(string(by.Mode))
+		if by.Trace {
+			sb.WriteString("T")
 		}
-		sb.WriteString(arg)
 	}
-	if _, ok := c.session.ext["MT-PRIORITY"]; ok && opts != nil && opts.MTPriority != nil {
+	if _, ok := c.session.ext["MT-PRIORITY"]; ok && opts.MTPriority != nil {
 		if *opts.MTPriority < -9 || *opts.MTPriority > 9 {
 			return refusedError("smtp: MT-PRIORITY must be between -9 and 9")
 		}

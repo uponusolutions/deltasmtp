@@ -13,65 +13,37 @@ func validateLine(line string) error {
 	return nil
 }
 
+// encodeXtext encodes raw string to the xtext form in RFC 3461.
 func encodeXtext(raw string) string {
-	var out strings.Builder
-	out.Grow(len(raw))
-
-	for _, ch := range raw {
-		switch {
-		case ch >= '!' && ch <= '~' && ch != '+' && ch != '=':
-			// printable non-space US-ASCII except '+' and '='
-			out.WriteRune(ch)
-		default:
-			out.WriteRune('+')
-			out.WriteString(strings.ToUpper(strconv.FormatInt(int64(ch), 16)))
-		}
-	}
-	return out.String()
+	return encodeText(raw, "+", "", true)
 }
 
 // encodeUTF8AddrUnitext encodes raw string to the utf-8-addr-unitext form in RFC 6533.
 func encodeUTF8AddrUnitext(raw string) string {
-	var out strings.Builder
-	out.Grow(len(raw))
-
-	for _, ch := range raw {
-		switch {
-		case ch >= '!' && ch <= '~' && ch != '+' && ch != '=':
-			// printable non-space US-ASCII except '+' and '='
-			out.WriteRune(ch)
-		case ch <= '\x7F':
-			// other ASCII: CTLs, space and specials
-			out.WriteRune('\\')
-			out.WriteRune('x')
-			out.WriteRune('{')
-			out.WriteString(strings.ToUpper(strconv.FormatInt(int64(ch), 16)))
-			out.WriteRune('}')
-		default:
-			// UTF-8 non-ASCII
-			out.WriteRune(ch)
-		}
-	}
-	return out.String()
+	return encodeText(raw, `\x{`, "}", false)
 }
 
 // encodeUTF8AddrXtext encodes raw string to the utf-8-addr-xtext form in RFC 6533.
 func encodeUTF8AddrXtext(raw string) string {
+	return encodeText(raw, `\x{`, "}", true)
+}
+
+// encodeText keeps printable non-space US-ASCII except '+' and '=', and
+// non-ASCII characters unless escapeNonASCII is set. Every other character
+// is escaped as its upper case hex code point between prefix and suffix.
+func encodeText(raw, prefix, suffix string, escapeNonASCII bool) string {
 	var out strings.Builder
 	out.Grow(len(raw))
 
 	for _, ch := range raw {
-		switch {
-		case ch >= '!' && ch <= '~' && ch != '+' && ch != '=':
-			// printable non-space US-ASCII except '+' and '='
+		printable := ch >= '!' && ch <= '~' && ch != '+' && ch != '='
+		if printable || ch > '\x7F' && !escapeNonASCII {
 			out.WriteRune(ch)
-		default:
-			out.WriteRune('\\')
-			out.WriteRune('x')
-			out.WriteRune('{')
-			out.WriteString(strings.ToUpper(strconv.FormatInt(int64(ch), 16)))
-			out.WriteRune('}')
+			continue
 		}
+		out.WriteString(prefix)
+		out.WriteString(strings.ToUpper(strconv.FormatInt(int64(ch), 16)))
+		out.WriteString(suffix)
 	}
 	return out.String()
 }

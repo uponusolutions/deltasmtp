@@ -213,20 +213,10 @@ func (s *Server) Listen() (net.Listener, error) {
 	network := cmp.Or(s.network, "tcp")
 	addr := cmp.Or(s.addr, ":smtp")
 
-	var l net.Listener
-	var err error
-
 	if s.implicitTLS {
-		l, err = tls.Listen(network, addr, s.tlsConfig)
-	} else {
-		l, err = net.Listen(network, addr)
+		return tls.Listen(network, addr, s.tlsConfig)
 	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return l, nil
+	return net.Listen(network, addr)
 }
 
 // ListenAndServe listens on the network address s.Addr and then calls Serve
@@ -234,22 +224,10 @@ func (s *Server) Listen() (net.Listener, error) {
 //
 // If s.Addr is blank and LMTP is disabled, ":smtp" is used.
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	network := cmp.Or(s.network, "tcp")
-	addr := cmp.Or(s.addr, ":smtp")
-
-	var l net.Listener
-	var err error
-
-	if s.implicitTLS {
-		l, err = tls.Listen(network, addr, s.tlsConfig)
-	} else {
-		l, err = net.Listen(network, addr)
-	}
-
+	l, err := s.Listen()
 	if err != nil {
 		return err
 	}
-
 	return s.Serve(ctx, l)
 }
 
@@ -258,21 +236,12 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // Close returns any error returned from closing the server's underlying
 // listener(s).
 func (s *Server) Close() error {
-	select {
-	case <-s.done:
-		return ErrServerClosed
-	default:
-		close(s.done)
+	err := s.closeListeners()
+	if errors.Is(err, ErrServerClosed) {
+		return err
 	}
 
-	var err error
 	s.locker.Lock()
-	for _, l := range s.listeners {
-		if lerr := l.Close(); lerr != nil && err == nil {
-			err = lerr
-		}
-	}
-
 	for conn := range s.conns {
 		// directly close underlying connection
 		_ = conn.conn.Close()
@@ -290,6 +259,29 @@ func (s *Server) Close() error {
 // Shutdown returns the context's error, otherwise it returns any
 // error returned from closing the Server's underlying Listener(s).
 func (s *Server) Shutdown(ctx context.Context) error {
+	err := s.closeListeners()
+	if errors.Is(err, ErrServerClosed) {
+		return err
+	}
+
+	connDone := make(chan struct{})
+	go func() {
+		defer close(connDone)
+		s.wg.Wait()
+	}()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-connDone:
+		return err
+	}
+}
+
+// closeListeners marks the server as closed and closes its listeners. It
+// returns ErrServerClosed if the server was closed before, otherwise the first
+// error of closing a listener.
+func (s *Server) closeListeners() error {
 	select {
 	case <-s.done:
 		return ErrServerClosed
@@ -305,19 +297,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 	}
 	s.locker.Unlock()
-
-	connDone := make(chan struct{})
-	go func() {
-		defer close(connDone)
-		s.wg.Wait()
-	}()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-connDone:
-		return err
-	}
+	return err
 }
 
 // Hostname returns the configured hostname used in ehlo/helo

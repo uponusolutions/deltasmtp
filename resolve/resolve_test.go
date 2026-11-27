@@ -139,33 +139,3 @@ func TestRecipients(t *testing.T) {
 		},
 	}, res.Servers)
 }
-
-func TestSliceEqual(t *testing.T) {
-	require.True(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-		),
-	)
-
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpde.local"}},
-		),
-	)
-
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local", "test.local"}},
-		),
-	)
-
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}, {"test"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-		),
-	)
-}

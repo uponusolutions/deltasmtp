@@ -110,7 +110,7 @@ func (c *Conn) run() (err error) {
 		cmd string
 		arg string
 	)
-	c.greet()
+	c.writeStatus(c.server.greeting)
 
 	for {
 		c.renewDeadline()
@@ -173,142 +173,88 @@ func (c *Conn) commandLine(b []byte) string {
 
 // Commands are dispatched to the appropriate handler functions.
 func (c *Conn) handle(cmd string, arg string) error {
-	if cmd == "" {
+	// allowed in every state
+	switch cmd {
+	case "":
 		return deltasmtp.ErrBadSyntax
+	case "HELO", "EHLO":
+		return c.handleGreet(cmd == "EHLO", arg)
+	case "NOOP":
+		return c.reply(deltasmtp.Noop)
+	case "VRFY":
+		return c.handleVrfy(arg)
+	case "QUIT":
+		return errQuit
 	}
+
 	switch c.state {
 	case stateInit, stateUpgrade:
-		return c.handleStateInit(cmd, arg)
+		if cmd == "RSET" {
+			return c.handleRSET()
+		}
+		return c.commandUnknown(cmd)
 	case stateEnforceSecureConnection:
-		return c.handleStateEnforceSecureConnection(cmd, arg)
+		if cmd == "RSET" {
+			return deltasmtp.ErrSecureConnectionRequired
+		}
+		return c.handleBeforeMail(cmd, arg, deltasmtp.ErrSecureConnectionRequired)
 	case stateEnforceAuthentication:
-		return c.handleStateEnforceAuthentication(cmd, arg)
+		if cmd == "AUTH" {
+			// there is always a mechanism, as it is an enforce authentication precondition
+			return c.handleAuth(arg)
+		}
+		return c.handleBeforeMail(cmd, arg, deltasmtp.ErrAuthRequired)
 	case stateGreeted:
-		return c.handleStateGreeted(cmd, arg)
+		switch cmd {
+		case "MAIL":
+			return c.handleMail(arg)
+		case "AUTH":
+			if len(c.client.mechanisms) > 0 {
+				return c.handleAuth(arg)
+			}
+			return deltasmtp.ErrAuthUnsupported
+		}
+		return c.handleBeforeMail(cmd, arg, nil)
 	case stateMail:
-		return c.handleStateMail(cmd, arg)
+		switch cmd {
+		case "RCPT":
+			return c.handleRcpt(arg)
+		case "RSET":
+			return c.handleRSET()
+		case "BDAT":
+			if !c.server.enableCHUNKING {
+				return c.handleBdatDiscard(arg)
+			}
+			return c.handleBdat(arg)
+		case "DATA":
+			return c.handleData(arg)
+		case "STARTTLS":
+			return c.handleStartTLS()
+		default:
+			return c.commandUnknown(cmd)
+		}
 	default:
 		return fmt.Errorf("unsupported state %d, how?", c.state)
 	}
 }
 
-func (c *Conn) handleStateInit(cmd string, arg string) error {
+// handleBeforeMail handles the commands of the states after the greeting
+// without a transaction. Any other command is rejected with unknown, nil
+// rejects it as unknown command.
+func (c *Conn) handleBeforeMail(cmd string, arg string, unknown *deltasmtp.StatusError) error {
 	switch cmd {
-	case "HELO", "EHLO":
-		return c.handleGreet(cmd == "EHLO", arg)
-	case "NOOP":
-		return c.reply(deltasmtp.Noop)
-	case "VRFY":
-		return c.handleVrfy(arg)
-	case "RSET": // Reset session
+	case "RSET":
 		return c.handleRSET()
-	case "QUIT":
-		return errQuit
-	default:
-		return c.commandUnknown(cmd)
-	}
-}
-
-func (c *Conn) handleStateEnforceAuthentication(cmd string, arg string) error {
-	switch cmd {
-	case "HELO", "EHLO":
-		return c.handleGreet(cmd == "EHLO", arg)
-	case "NOOP":
-		return c.reply(deltasmtp.Noop)
-	case "VRFY":
-		return c.handleVrfy(arg)
-	case "RSET": // Reset session
-		return c.handleRSET()
-	case "QUIT":
-		return errQuit
-	case "AUTH":
-		// there is always a mechanism, as it is an enforce authentication precondition
-		return c.handleAuth(arg)
 	case "STARTTLS":
 		return c.handleStartTLS()
 	// RFC 5321, always consume bdat data if capabilities were sent
 	case "BDAT":
 		return c.handleBdatDiscard(arg)
-	default:
-		return deltasmtp.ErrAuthRequired
 	}
-}
-
-func (c *Conn) handleStateGreeted(cmd string, arg string) error {
-	switch cmd {
-	case "HELO", "EHLO":
-		return c.handleGreet(cmd == "EHLO", arg)
-	case "MAIL":
-		return c.handleMail(arg)
-	case "NOOP":
-		return c.reply(deltasmtp.Noop)
-	case "VRFY":
-		return c.handleVrfy(arg)
-	case "RSET": // Reset session
-		return c.handleRSET()
-	case "QUIT":
-		return errQuit
-	case "AUTH":
-		if len(c.client.mechanisms) > 0 {
-			return c.handleAuth(arg)
-		}
-		return deltasmtp.ErrAuthUnsupported
-	case "STARTTLS":
-		return c.handleStartTLS()
-	// RFC 5321, always consume bdat data if capabilities were sent
-	case "BDAT":
-		return c.handleBdatDiscard(arg)
-	default:
+	if unknown == nil {
 		return c.commandUnknown(cmd)
 	}
-}
-
-func (c *Conn) handleStateMail(cmd string, arg string) error {
-	switch cmd {
-	case "HELO", "EHLO":
-		return c.handleGreet(cmd == "EHLO", arg)
-	case "RCPT":
-		return c.handleRcpt(arg)
-	case "NOOP":
-		return c.reply(deltasmtp.Noop)
-	case "VRFY":
-		return c.handleVrfy(arg)
-	case "RSET": // Reset session
-		return c.handleRSET()
-	case "BDAT":
-		if !c.server.enableCHUNKING {
-			return c.handleBdatDiscard(arg)
-		}
-		return c.handleBdat(arg)
-	case "DATA":
-		return c.handleData(arg)
-	case "QUIT":
-		return errQuit
-	case "STARTTLS":
-		return c.handleStartTLS()
-	default:
-		return c.commandUnknown(cmd)
-	}
-}
-
-func (c *Conn) handleStateEnforceSecureConnection(cmd string, arg string) error {
-	switch cmd {
-	case "HELO", "EHLO":
-		return c.handleGreet(cmd == "EHLO", arg)
-	case "NOOP":
-		return c.reply(deltasmtp.Noop)
-	case "VRFY":
-		return c.handleVrfy(arg)
-	case "STARTTLS":
-		return c.handleStartTLS()
-	case "QUIT":
-		return errQuit
-	// RFC 5321, always consume bdat data if capabilities were sent
-	case "BDAT":
-		return c.handleBdatDiscard(arg)
-	default:
-		return deltasmtp.ErrSecureConnectionRequired
-	}
+	return unknown
 }
 
 func (c *Conn) commandUnknown(cmd string) error {
@@ -1258,10 +1204,6 @@ func (*Conn) accepted(queueid string) *deltasmtp.Status {
 		return deltasmtp.NewStatusS(250, deltasmtp.EnhancedCode{2, 0, 0}, "OK: queued as "+queueid)
 	}
 	return deltasmtp.Queued
-}
-
-func (c *Conn) greet() {
-	c.writeStatus(c.server.greeting)
 }
 
 // reply writes the positive reply to a command with a fresh deadline, e.g.

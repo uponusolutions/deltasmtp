@@ -63,14 +63,9 @@ func (r *Result) addError(rcpt string, err error) int {
 	return len(r.Failures) - 1
 }
 
-func (r *Result) addErrorRcpt(index int, rcpt string) int {
-	r.Failures[index].Rcpts = append(r.Failures[index].Rcpts, rcpt)
-	return len(r.Failures) - 1
-}
-
 func (r *Result) addServer(rcpt string, addresses [][]string) int {
 	for i, server := range r.Servers {
-		if sliceEqual(addresses, server.Addresses) {
+		if slices.EqualFunc(addresses, server.Addresses, slices.Equal) {
 			r.Servers[i].Rcpts = append(r.Servers[i].Rcpts, rcpt)
 			return i
 		}
@@ -79,10 +74,6 @@ func (r *Result) addServer(rcpt string, addresses [][]string) int {
 	r.Servers = append(r.Servers, Server{Rcpts: []string{rcpt}, Addresses: addresses})
 
 	return len(r.Servers) - 1
-}
-
-func (r *Result) addServerRcpt(i int, rcpt string) {
-	r.Servers[i].Rcpts = append(r.Servers[i].Rcpts, rcpt)
 }
 
 type cache struct {
@@ -97,7 +88,6 @@ type cache struct {
 // the domain could not be extracted.
 func (r *Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error) {
 	res := Result{}
-	rcptToDomain := map[string]string{}
 	domainToServer := map[string]cache{}
 
 	for _, rcpt := range rcpts {
@@ -107,13 +97,12 @@ func (r *Resolver) Recipients(ctx context.Context, rcpts []string) (Result, erro
 			continue
 		}
 
-		rcptToDomain[rcpt] = domain
 		c, ok := domainToServer[domain]
 		if ok {
 			if c.err != nil {
-				res.addErrorRcpt(c.index, rcpt)
+				res.Failures[c.index].Rcpts = append(res.Failures[c.index].Rcpts, rcpt)
 			} else {
-				res.addServerRcpt(c.index, rcpt)
+				res.Servers[c.index].Rcpts = append(res.Servers[c.index].Rcpts, rcpt)
 			}
 			continue
 		}
@@ -160,36 +149,11 @@ func (r *Resolver) Lookup(ctx context.Context, domain string) ([][]string, error
 		host := net.JoinHostPort(strings.TrimSuffix(mxs[i].Host, "."), "25")
 		if mxs[i].Pref > prio || i == 0 {
 			prio = mxs[i].Pref
-			res = append(res, []string{
-				host,
-			})
+			res = append(res, []string{host})
 			continue
 		}
-		res[len(res)-1] = append(
-			res[len(res)-1],
-			host,
-		)
+		res[len(res)-1] = append(res[len(res)-1], host)
 	}
 
 	return res, nil
-}
-
-func sliceEqual(a [][]string, b [][]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		if len(a[i]) != len(b[i]) {
-			return false
-		}
-	}
-
-	for i := range a {
-		if !slices.Equal(a[i], b[i]) {
-			return false
-		}
-	}
-
-	return true
 }
