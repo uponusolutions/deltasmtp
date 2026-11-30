@@ -539,6 +539,10 @@ func (c *Conn) reset() error {
 	c.tx = transaction{}
 
 	ctx, err := c.session.Reset(c.ctx, c.state == stateUpgrade)
-	c.ctx = ctx
+	// A session returning an error usually returns a nil context with it, which must not
+	// replace the one used by Close and the logging.
+	if ctx != nil {
+		c.ctx = ctx
+	}
 	return err
 }

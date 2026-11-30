@@ -19,8 +19,10 @@ func (*Backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context
 	return ctx, &Session{}, nil
 }
 
-// A Session holds the state of one connection.
+// A Session holds the state of one connection. BaseSession provides Reset and
+// Close, which this example doesn't need.
 type Session struct {
+	server.BaseSession
 	auth bool
 }
 
@@ -68,13 +70,6 @@ func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	}
 	log.Println("Data:", string(b))
 	return "", nil
-}
-
-func (*Session) Reset(ctx context.Context, _ bool) (context.Context, error) {
-	return ctx, nil
-}
-
-func (*Session) Close(_ context.Context, _ error) {
 }
 
 // ExampleServer runs an example SMTP server.
