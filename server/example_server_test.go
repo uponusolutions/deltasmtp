@@ -2,11 +2,9 @@ package server_test
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	"log"
-	"log/slog"
 	"time"
 
 	"github.com/uponusolutions/deltasmtp"
@@ -23,13 +21,10 @@ func (*Backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context
 }
 
 // A Session is returned after successful login.
+// BaseSession provides the methods this example doesn't need (Logger, Verify, Reset, Close).
 type Session struct {
+	server.BaseSession
 	auth bool
-}
-
-// Logger returns nil.
-func (*Session) Logger(_ context.Context) *slog.Logger {
-	return nil
 }
 
 // AuthMechanisms returns a slice of available auth mechanisms; only PLAIN is
@@ -57,20 +52,12 @@ func (s *Session) Mail(_ context.Context, from string, _ *deltasmtp.MailOptions)
 	return nil
 }
 
-func (*Session) Verify(_ context.Context, _ string, _ *deltasmtp.VrfyOptions) (*deltasmtp.Status, error) {
-	return nil, nil
-}
-
 func (s *Session) Rcpt(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
 	if !s.auth {
 		return deltasmtp.ErrAuthRequired
 	}
 	log.Println("Rcpt to:", to)
 	return nil
-}
-
-func (*Session) STARTTLS(_ context.Context, tls *tls.Config) (*tls.Config, error) {
-	return tls, nil
 }
 
 func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
@@ -84,13 +71,6 @@ func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	}
 	log.Println("Data:", string(b))
 	return "", nil
-}
-
-func (*Session) Reset(ctx context.Context, _ bool) (context.Context, error) {
-	return ctx, nil
-}
-
-func (*Session) Close(_ context.Context, _ error) {
 }
 
 // ExampleServer runs an example SMTP server.

@@ -30,8 +30,24 @@ func (f BackendFunc) NewSession(ctx context.Context, c *Conn) (context.Context, 
 // The methods are called when the remote client issues the matching command.
 type Session interface {
 	// Discard currently processed message.
-	// The returning context replaces the context used in the current session.
-	// Upgrade is true when the reset is called after a tls upgrade.
+	// Called on RSET, on a repeated EHLO or HELO, after every message (accepted or
+	// rejected) and after a TLS upgrade, which is when upgrade is true.
+	// The returning context replaces the context used in the rest of the session, a nil
+	// context keeps the current one. ctx is the context of the session: it is canceled
+	// when the connection ends and carries the values set by NewSession. To attach values
+	// per message derive from the context returned by NewSession, not from ctx, or the
+	// contexts of all messages chain up. Never return an unrelated context such as
+	// context.Background(), the session would lose cancellation and values.
+	// The next call gets the context returned here, so the session has to keep the
+	// context of NewSession itself:
+	//
+	//	func (b *backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
+	//		return ctx, &session{base: ctx}, nil
+	//	}
+	//
+	//	func (s *session) Reset(context.Context, bool) (context.Context, error) {
+	//		return context.WithValue(s.base, messageIDKey, newID()), nil
+	//	}
 	Reset(ctx context.Context, upgrade bool) (context.Context, error)
 
 	// Free all resources associated with session.
@@ -54,13 +70,20 @@ type Session interface {
 	Rcpt(ctx context.Context, to string, opts *deltasmtp.RcptOptions) error
 
 	// Verify checks the validity of an email address on the server.
-	// The status is sent as reply, nil sends 252 2.5.0. A *deltasmtp.StatusError with
-	// a negative reply is sent as reply, any other error closes the connection.
+	// A returned status is sent as the positive reply, e.g. 250 (address exists), 251
+	// (forwarded) or 252 (accepted, not verified), nil sends 252 2.5.0. To reject the
+	// address return a *deltasmtp.StatusError with a negative reply as error, it is sent
+	// as reply. Any other error closes the connection. A negative status returned
+	// without an error is sent as it is too, but it is not the intended way to reject.
 	Verify(ctx context.Context, addr string, opts *deltasmtp.VrfyOptions) (*deltasmtp.Status, error)
 
 	// Set currently processed message contents and send it.
-	// If r is called then the data must be consumed completely before returning.
-	// The queuedid must not be unique.
+	// For DATA, the first call of r sends the 354 reply to the client, which then
+	// sends the message. Return a *deltasmtp.StatusError without calling r to reject
+	// DATA before the message is sent (RFC 5321 section 4.1.1.4), e.g. if the client
+	// isn't authenticated. If r is called then the data must be consumed completely
+	// before returning, and the reader is only valid until Data returns.
+	// The queueid is sent to the client in the reply, it need not be unique.
 	// A *deltasmtp.StatusError with a negative reply rejects the message with that
 	// reply, any other error closes the connection. With BDAT the reader returns
 	// deltasmtp.ErrBDATReset or deltasmtp.ErrBDATQuit if the client sends RSET or
