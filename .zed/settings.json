@@ -1,5 +1,18 @@
 {
   "lsp": {
+    "gopls": {
+      // Zed's downloaded gopls is built with an older Go and reports generic
+      // methods (Go 1.27) as syntax errors. Use the pinned gopls of the repo,
+      // the same as make lint, built with the project's toolchain.
+      "binary": {
+        "path": "sh",
+        "arguments": [
+          "-c",
+          "exec go tool -modfile=\"$(git rev-parse --show-toplevel)/go.gopls.mod\" gopls \"$@\"",
+          "gopls"
+        ]
+      }
+    },
     "golangci-lint": {
       "initialization_options": {
         "command": [
