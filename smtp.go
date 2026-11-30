@@ -40,7 +40,7 @@ type MailOptions struct {
 	// TLS is required for the message transmission.
 	//
 	// The message should be rejected if it can't be transmitted
-	// with TLS.
+	// with TLS. The client only sends it on a TLS connection (RFC 8689).
 	RequireTLS bool
 
 	// SMTPUTF8 is the SMTPUTF8 parameter (RFC 6531): the message envelope or
@@ -62,7 +62,8 @@ type MailOptions struct {
 	// form with angle brackets stripped.
 	//
 	// nil value indicates missing AUTH, non-nil empty string indicates
-	// AUTH=<>.
+	// AUTH=<>. The server passes AUTH=<> for an unauthenticated client
+	// (RFC 4954 section 5).
 	//
 	// Defined in RFC 4954.
 	Auth *string

@@ -32,6 +32,10 @@ func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions
 	defer msg.close()
 	size := msg.size()
 	opts.Size = cmp.Or(opts.Size, int64(size))
+	// Design decision: SMTPUTF8 whenever the server supports it, also for an ASCII
+	// message. Raw UTF-8 in a header needs it as well (RFC 6532), but a reader can't
+	// be checked without buffering it. The price: a strict relay bounces the mail if
+	// its next hop lacks SMTPUTF8 (RFC 6531 has no downgrade).
 	opts.SMTPUTF8 = opts.SMTPUTF8 || c.supportsUTF8()
 
 	// From here on every failure has to end the transaction.

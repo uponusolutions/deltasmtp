@@ -61,7 +61,8 @@ func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []strin
 // It uses the connection of c or opens one, also once the connection reached RFC 9422
 // MAILMAX (otherwise WithMaxTransactions) or the server rejects MAIL with 421 after
 // earlier transactions. mailOptions.Size defaults to the size of msg, SMTPUTF8 is used
-// if the server supports it.
+// if the server supports it, also for an ASCII message (a design decision: raw UTF-8
+// in a header needs it too).
 //
 // A transaction has at most RFC 9422 RCPTMAX (otherwise WithMaxRecipients) accepted
 // recipients, further transactions take the remaining ones. A recipient rejected for

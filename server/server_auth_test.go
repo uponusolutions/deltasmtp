@@ -151,3 +151,10 @@ func TestServerAuthNotLogged(t *testing.T) {
 	expect(t, c, scanner, credentials, "235 ")
 	require.NotContains(t, log.String(), credentials)
 }
+
+// AUTH has the mechanism and an optional initial response only (RFC 4954 section 4).
+func TestServerAuthTooManyArgs(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+	expect(t, c, scanner, authPlain+" extra", "501 5.5.4 ")
+	expect(t, c, scanner, authPlain, "235 ")
+}

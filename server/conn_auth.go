@@ -14,8 +14,11 @@ func (c *Conn) handleAuth(arg string) error {
 		return deltasmtp.ErrAlreadyAuthenticated
 	}
 	parts := strings.Fields(arg)
-	if len(parts) == 0 {
+	switch {
+	case len(parts) == 0:
 		return deltasmtp.ErrAuthMissingParam
+	case len(parts) > 2: // AUTH mechanism [initial-response] (RFC 4954 section 4)
+		return deltasmtp.ErrAuthSyntax
 	}
 
 	mechanism := strings.ToUpper(parts[0])

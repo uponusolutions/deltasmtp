@@ -51,8 +51,6 @@ type Bdat struct {
 	// if larger then 0 bdat command is send and some bytes are left to write
 	// only used if knownSize is true
 	remainingChunkSize int
-	// if Write was called at least once this flag is true.
-	started bool
 	// err is sticky: after a failed or rejected chunk nothing more is sent
 	// (RFC 3030 section 2: no further BDAT after a 4xx or 5xx reply).
 	err error
@@ -81,20 +79,16 @@ func (d *Bdat) writeChunks(b []byte) (int, error) {
 	if d.knownSize && len(b) > d.remainingSize {
 		return 0, ErrSize
 	}
-	d.started = true
 	// With a known size b continues the single chunk, otherwise it is a chunk.
 	return d.writeBdat(b, d.knownSize)
 }
 
-// write writes b until everything is written
-func (d *Bdat) write(b []byte) (n int, err error) {
-	var p int
-	for n < len(b) {
-		p, err = d.w.Write(b[n:])
-		n += p
-		if err != nil {
-			return n, err
-		}
+// write writes b into the current chunk. bufio.Writer writes everything or
+// returns an error.
+func (d *Bdat) write(b []byte) (int, error) {
+	n, err := d.w.Write(b)
+	if err != nil {
+		return n, err
 	}
 
 	if d.remainingChunkSize > 0 {
@@ -168,8 +162,9 @@ func (d *Bdat) Close() error {
 		return d.err
 	}
 
-	// if size is not known a bdat 0 last is necessary
-	if !d.knownSize || !d.started {
+	// Without a known size no chunk was LAST, BDAT 0 LAST ends the message. With
+	// a known size the single chunk was LAST (a size > 0 without writes is ErrSize above).
+	if !d.knownSize {
 		if _, err := d.w.Write(ending); err != nil {
 			return err
 		}

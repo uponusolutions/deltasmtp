@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"crypto/tls"
 	"strconv"
 	"time"
 
@@ -84,6 +85,10 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 	if opts.RequireTLS {
 		if _, ok := c.session.ext["REQUIRETLS"]; !ok {
 			return refusedError("smtp: server does not support REQUIRETLS")
+		}
+		// RFC 8689 section 2: the option is only sent on a TLS session.
+		if _, ok := c.session.conn.(*tls.Conn); !ok {
+			return refusedError("smtp: REQUIRETLS requires a TLS connection")
 		}
 		sb.WriteString(" REQUIRETLS")
 	}

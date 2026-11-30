@@ -44,6 +44,9 @@ var (
 
 	// ErrBadSyntax is returned if a command line can't be parsed.
 	ErrBadSyntax = newStatusError(500, EnhancedCode{5, 5, 2}, "Error: bad syntax")
+	// ErrNoParameters is returned if RSET, QUIT or STARTTLS is sent with
+	// parameters, none are allowed (RFC 5321 section 4.1.1, RFC 3207 section 4).
+	ErrNoParameters = newStatusError(501, EnhancedCode{5, 5, 4}, "Syntax error, no parameters allowed")
 	// ErrBadSequence is returned if a command is invalid at this point.
 	ErrBadSequence = newStatusError(503, EnhancedCode{5, 5, 1}, "Bad sequence of commands")
 	// ErrHeloArgRequired is returned if HELO or EHLO is sent without an argument.
@@ -174,6 +177,9 @@ var (
 	ErrAlreadyAuthenticated = newStatusError(503, EnhancedCode{5, 5, 1}, "Already authenticated")
 	// ErrAuthMissingParam is returned if AUTH is sent without a mechanism.
 	ErrAuthMissingParam = newStatusError(501, EnhancedCode{5, 5, 4}, "Missing parameter")
+	// ErrAuthSyntax is returned if AUTH has more arguments than the mechanism
+	// and the initial response (RFC 4954 section 4).
+	ErrAuthSyntax = newStatusError(501, EnhancedCode{5, 5, 4}, "Syntax: AUTH mechanism [initial-response]")
 	// ErrInvalidBase64 is returned if an AUTH response isn't valid base64.
 	ErrInvalidBase64 = newStatusError(501, EnhancedCode{5, 5, 2}, "Invalid base64 data")
 	// ErrNoAuthHandler is returned if the session returned no handler for an offered mechanism.
@@ -216,6 +222,7 @@ var (
 	ErrBDATUnknownArg = newStatusError(501, EnhancedCode{5, 5, 4}, "Unknown BDAT argument")
 	// ErrBDATMalformedSize is returned if the BDAT chunk size is malformed.
 	ErrBDATMalformedSize = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed size argument")
-	// ErrBDATExpected is returned if another command is sent during a BDAT transfer.
-	ErrBDATExpected = newStatusError(501, EnhancedCode{5, 5, 4}, "BDAT, RSET or QUIT command expected")
+	// ErrBDATExpected is returned if another command is sent during a BDAT transfer,
+	// e.g. DATA, which RFC 3030 section 2 requires to be rejected with 503.
+	ErrBDATExpected = newStatusError(503, EnhancedCode{5, 5, 1}, "BDAT, RSET or QUIT command expected")
 )

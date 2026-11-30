@@ -250,3 +250,16 @@ func TestServerCloseWhileAccepting(t *testing.T) {
 		wg.Wait()
 	}
 }
+
+// RSET, QUIT and STARTTLS have no parameters (RFC 5321 section 4.1.1, RFC 3207
+// section 4), the session goes on after the rejection.
+func TestServerNoParameters(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil, server.WithTLSConfig(tlsConfig(t)))
+
+	for _, cmd := range []string{"RSET x", "QUIT now", "STARTTLS x", "starttls  x"} {
+		expect(t, c, scanner, cmd, "501 5.5.4 ")
+	}
+	expect(t, c, scanner, "RSET", "250 ")
+	expect(t, c, scanner, "STARTTLSX", "500 ")
+	expect(t, c, scanner, "QUIT", "221 ")
+}

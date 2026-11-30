@@ -143,7 +143,26 @@ func TestServer_authParam(t *testing.T) {
 
 	require.Empty(t, be.messages)
 	require.Len(t, be.anonmsgs, 1)
+	// Not authenticated: the server behaves as if AUTH=<> was given.
 	val := be.anonmsgs[0].Opts.Auth
+	require.NotNil(t, val)
+	require.Empty(t, *val)
+}
+
+// An authenticated client asserts the submitter with AUTH=, a malformed mailbox
+// is rejected also without authentication.
+func TestServer_authParamAuthenticated(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+	expect(t, c, scanner, "MAIL FROM: root@nsa.gov AUTH=nobody", "501 5.5.4 Malformed AUTH parameter mailbox")
+
+	be, _, c, scanner := testServerAuthenticated(t, nil)
+	expect(t, c, scanner, "MAIL FROM: root@nsa.gov AUTH=hey+3Da@example.com", "250 ")
+	send(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>")
+	send(t, c, scanner, "DATA")
+	expect(t, c, scanner, "Hey <3\r\n.", "250 ")
+
+	require.Len(t, be.messages, 1)
+	val := be.messages[0].Opts.Auth
 	require.NotNil(t, val)
 	require.Equal(t, "hey=a@example.com", *val)
 }

@@ -327,3 +327,65 @@ func TestGetChunkingBuffer(t *testing.T) {
 	require.GreaterOrEqual(t, cap(*b), 100)
 	require.GreaterOrEqual(t, len(*b), 100)
 }
+
+// TestClientPipelinedResponses sends command groups (RFC 2920) and reads the
+// replies with the Response methods, each matched to its command by position.
+func TestClientPipelinedResponses(t *testing.T) {
+	c, wrote := fakeClient(crlf(`250 2.0.0 ok
+550 5.1.1 unknown
+554 5.5.1 no valid recipients
+250 2.0.0 ok
+250 2.0.0 ok
+252 2.5.0 maybe
+250 2.0.0 ok
+421 4.7.0 bye
+`))
+	c.session.ext = map[string]string{"PIPELINING": ""}
+
+	// MAIL, RCPT and DATA in one group, DATA ends it.
+	require.NoError(t, c.Mail("a@example.org", nil))
+	require.NoError(t, c.Rcpt("b@example.org", nil))
+	_, err := c.Content(0)
+	require.ErrorIs(t, err, ErrContentPending)
+	require.ErrorIs(t, c.Noop(), ErrPipeliningGroupConcluded)
+	require.NoError(t, c.MailResponse())
+	require.Equal(t, 550, deltasmtp.StatusCode(c.RcptResponse()))
+	_, err = c.ContentResponse(0)
+	require.Equal(t, 554, deltasmtp.StatusCode(err))
+	require.ErrorIs(t, c.NoopResponse(), ErrPipeliningNothingPending)
+
+	// RSET may be anywhere in a group, NOOP and VRFY end one.
+	require.NoError(t, c.Reset())
+	require.NoError(t, c.Noop())
+	require.NoError(t, c.ResetResponse())
+	require.NoError(t, c.NoopResponse())
+	require.NoError(t, c.Verify("b@example.org", nil))
+	require.NoError(t, c.VerifyResponse())
+
+	// ClearResponses stops at a 421, the connection is closed.
+	require.NoError(t, c.Mail("a@example.org", nil))
+	require.NoError(t, c.Rcpt("b@example.org", nil))
+	require.NoError(t, c.Conclude())
+	require.Equal(t, 421, deltasmtp.StatusCode(c.ClearResponses()))
+	require.False(t, c.Connected())
+
+	require.Equal(t, crlf(`MAIL FROM:<a@example.org>
+RCPT TO:<b@example.org>
+DATA
+RSET
+NOOP
+VRFY b@example.org
+MAIL FROM:<a@example.org>
+RCPT TO:<b@example.org>
+`), wrote.String())
+}
+
+// REQUIRETLS is refused without TLS even if the server supports it (RFC 8689
+// section 2), nothing is sent.
+func TestClientRequireTLSPlain(t *testing.T) {
+	c, wrote := fakeClient("")
+	c.session.ext = map[string]string{"REQUIRETLS": ""}
+	require.ErrorIs(t, c.Mail("a@example.org", &deltasmtp.MailOptions{RequireTLS: true}), ErrRefused)
+	require.Empty(t, wrote.String())
+	require.True(t, c.Connected())
+}

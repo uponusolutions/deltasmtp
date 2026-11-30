@@ -148,6 +148,11 @@ func (c *Conn) mailParam(opts *deltasmtp.MailOptions, arg parse.Arg) error {
 				return deltasmtp.ErrMalformedAUTHMailbox
 			}
 		}
+		// RFC 4954 section 5: without authentication the server behaves as if
+		// AUTH=<> was given, the client can't assert the submitter.
+		if !c.client.didAuth {
+			value = ""
+		}
 		opts.Auth = &value
 	case "BY":
 		return handleMailBY(c.server, opts, arg.Value)

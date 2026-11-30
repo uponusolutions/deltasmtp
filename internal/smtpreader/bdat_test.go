@@ -68,7 +68,8 @@ func TestBdatReaderArgErrors(t *testing.T) {
 		_, err = io.ReadAll(NewBdat(size, last, 0, in, func() (string, string, error) {
 			return "STRANGE", "4 LAST", nil
 		}))
-		require.ErrorContains(t, err, "501")
+		// another command than BDAT, e.g. DATA: 503 (RFC 3030 section 2)
+		require.ErrorContains(t, err, "503")
 	})
 }
 

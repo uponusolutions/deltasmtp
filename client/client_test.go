@@ -619,3 +619,25 @@ func TestClient421Closes(t *testing.T) {
 		require.False(t, c.Connected())
 	}
 }
+
+// TestClientRequireTLS sends the REQUIRETLS parameter after STARTTLS (RFC 8689).
+func TestClientRequireTLS(t *testing.T) {
+	keypair, err := tester.GenX509KeyPair("example.com")
+	require.NoError(t, err)
+	f := &tester.FakeServer{
+		Extensions: []string{"STARTTLS", "REQUIRETLS"},
+		Handlers: map[string]tester.FakeHandler{"STARTTLS": func(s *tester.FakeSession, _ string) bool {
+			s.Reply("220 Go ahead")
+			s.StartTLS(&tls.Config{Certificates: []tls.Certificate{keypair}})
+			return true
+		}},
+	}
+
+	c := New()
+	require.NoError(t, c.Dial(context.Background(), f.Listen(t)))
+	require.ErrorIs(t, c.Mail("a@example.org", &deltasmtp.MailOptions{RequireTLS: true}), ErrRefused)
+	require.NoError(t, c.StartTLS(&tls.Config{InsecureSkipVerify: true}, ""))
+	require.NoError(t, c.Mail("a@example.org", &deltasmtp.MailOptions{RequireTLS: true}))
+	require.NoError(t, c.Quit())
+	require.Contains(t, f.Commands(), "MAIL FROM:<a@example.org> REQUIRETLS")
+}

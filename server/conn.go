@@ -213,7 +213,17 @@ func (c *Conn) handle(cmd string, arg string) error {
 	case "VRFY":
 		return c.handleVrfy(arg)
 	case "QUIT":
+		if arg != "" {
+			return deltasmtp.ErrNoParameters
+		}
 		return errQuit
+	case "RSET", "STARTTLS":
+		// No parameters allowed (RFC 5321 section 4.1.1.5, RFC 3207 section 4),
+		// checked before the state: a syntax error is rejected as such.
+		if arg != "" {
+			return deltasmtp.ErrNoParameters
+		}
+	default: // depends on the state
 	}
 
 	switch c.state {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 )
 
 func TestParser(t *testing.T) {
@@ -198,5 +199,69 @@ func TestParserForwardPath(t *testing.T) {
 		p := Parser{S: raw}
 		_, err := p.ForwardPath()
 		require.Error(t, err, raw)
+	}
+}
+
+func TestCmd(t *testing.T) {
+	valid := []struct {
+		line, cmd, arg string
+	}{
+		{"", "", ""},
+		{"noop", "NOOP", ""},
+		{"NOOP\r\n", "NOOP", ""},
+		{"MAIL FROM:<a@b>", "MAIL", "FROM:<a@b>"},
+		{"rcpt  TO:<a@b> ", "RCPT", "TO:<a@b>"},
+		{"STARTTLS", "STARTTLS", ""},
+		{"starttls", "STARTTLS", ""},
+		// arguments are returned, the server rejects them (RFC 3207)
+		{"STARTTLS x", "STARTTLS", "x"},
+	}
+	for _, tc := range valid {
+		cmd, arg, err := Cmd(tc.line)
+		if assert.NoError(t, err, tc.line) {
+			assert.Equal(t, tc.cmd, cmd, tc.line)
+			assert.Equal(t, tc.arg, arg, tc.line)
+		}
+	}
+
+	for _, line := range []string{"NO", "NOOPS", "STARTTLSX", "MAILFROM:<a@b>", "STARTTLS\tx"} {
+		_, _, err := Cmd(line)
+		assert.Error(t, err, line)
+	}
+}
+
+func TestArgs(t *testing.T) {
+	var buf [8]Arg
+	args, err := Args(buf[:0], "body=8BITMIME SIZE=1024 SMTPUTF8")
+	require.NoError(t, err)
+	assert.Equal(t, []Arg{{"BODY", "8BITMIME"}, {"SIZE", "1024"}, {"SMTPUTF8", ""}}, args)
+
+	args, err = Args(buf[:0], "")
+	require.NoError(t, err)
+	assert.Empty(t, args)
+
+	for _, s := range []string{"SIZE=1  BODY=7BIT", " SIZE=1", "SIZE=1 ", "A=b=c"} {
+		_, err := Args(buf[:0], s)
+		assert.Error(t, err, s)
+	}
+}
+
+func TestCheckNotifySet(t *testing.T) {
+	valid := [][]deltasmtp.DSNNotify{
+		{deltasmtp.DSNNotifyNever},
+		{deltasmtp.DSNNotifySuccess, deltasmtp.DSNNotifyFailure, deltasmtp.DSNNotifyDelayed},
+	}
+	for _, v := range valid {
+		assert.NoError(t, CheckNotifySet(v), v)
+	}
+
+	invalid := [][]deltasmtp.DSNNotify{
+		nil,
+		{"ALWAYS"},
+		{deltasmtp.DSNNotifySuccess, deltasmtp.DSNNotifySuccess},
+		{deltasmtp.DSNNotifyNever, deltasmtp.DSNNotifyFailure},
+	}
+	for _, v := range invalid {
+		assert.Error(t, CheckNotifySet(v), v)
 	}
 }

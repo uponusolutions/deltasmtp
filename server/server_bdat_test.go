@@ -325,3 +325,34 @@ func TestServer_Chunking_Binarymime(t *testing.T) {
 	require.Equal(t, []string{"root@gchq.gov.uk"}, msg.To)
 	require.Equal(t, "Hey <3\r\nHey :3\r\n", string(msg.Data))
 }
+
+// TestServerBdatThenData checks that DATA after a BDAT chunk of the same
+// transaction is rejected with 503 (RFC 3030 section 2) and ends the transaction.
+func TestServerBdatThenData(t *testing.T) {
+	be, _, c, scanner, _ := testServerEhlo(t, nil)
+
+	send(t, c, scanner, "MAIL FROM:<root@nsa.gov>")
+	send(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>")
+	_, _ = io.WriteString(c, "BDAT 5\r\nHello")
+	requirePrefix(t, readReply(t, c, scanner), "250 2.0.0 Continue")
+	_, _ = io.WriteString(c, "DATA\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "503 5.5.1 ")
+
+	// The transaction is over: no recipient, nothing was accepted.
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "503 5.5.1 ")
+	require.Empty(t, be.anonmsgs)
+}
+
+// TestServerBdatAfterLast checks that BDAT after BDAT LAST is rejected with 503
+// (RFC 3030 section 2) and its chunk discarded.
+func TestServerBdatAfterLast(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+
+	send(t, c, scanner, "MAIL FROM:<root@nsa.gov>")
+	send(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>")
+	_, _ = io.WriteString(c, "BDAT 5 LAST\r\nHello")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+	_, _ = io.WriteString(c, "BDAT 4 LAST\r\nNOOP")
+	requirePrefix(t, readReply(t, c, scanner), "503 5.5.1 ")
+	expect(t, c, scanner, "NOOP", "250 2.0.0")
+}

@@ -36,9 +36,9 @@ func Cmd(line string) (cmd string, arg string, err error) {
 		// Too long to be only command, too short to have args
 		return "", "", fmt.Errorf("mangled command: %q", line)
 	// Commands are always 4 characters long, except STARTTLS which is 8 characters long.
-	// STARTTLS has no parameters (RFC 3207).
-	case l == 8 && strings.EqualFold(line, "STARTTLS"):
-		return "STARTTLS", "", nil
+	// Its arguments are returned, the server rejects them with 501 (RFC 3207 section 4).
+	case l >= 8 && strings.EqualFold(line[:8], "STARTTLS") && (l == 8 || line[8] == ' '):
+		return "STARTTLS", strings.TrimSpace(line[8:]), nil
 	}
 
 	// If we made it here, command is long enough to have args
