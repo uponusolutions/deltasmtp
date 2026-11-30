@@ -176,7 +176,7 @@ func (r *statusReader) Read(p []byte) (int, error) {
 }
 
 // TestMailer_SourceStatusErrorClosesConnection checks that a failing message
-// source closes the connection, even with an *deltasmtp.Status error. Part of the
+// source closes the connection, even with a *deltasmtp.StatusError. Part of the
 // message is already on the wire, a RSET would end up inside the message.
 func TestMailer_SourceStatusErrorClosesConnection(t *testing.T) {
 	srv, addr := newStrictServer(t, false)
