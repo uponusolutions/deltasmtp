@@ -58,7 +58,17 @@ func (d *ContentCloser) Write(p []byte) (n int, err error) {
 	return n, err
 }
 
-// CloseWithResponse closes the data closer and returns code, msg.
+// CloseWithResponse ends the message content and returns the reply of the server.
+//
+//   - Accepted: the reply (code 250) and a nil error.
+//   - Rejected: a nil reply and a *deltasmtp.StatusError, also for any other code than 250.
+//     The connection stays in sync, deltasmtp.IsReply is true.
+//   - Failed: a nil reply and any other error (I/O, timeout, malformed reply). The client
+//     is closed, a later command returns ErrNotConnected.
+//   - Closed twice: a nil reply and an error, the second call does nothing else.
+//
+// ErrNotConnected is returned if the client was closed before, e.g. after a malformed
+// reply to a BDAT chunk. Only the error tells success from failure, never the reply.
 func (d *ContentCloser) CloseWithResponse() (*deltasmtp.Status, error) {
 	if d.closed {
 		return nil, errors.New("smtp: data writer closed twice")
