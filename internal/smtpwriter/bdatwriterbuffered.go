@@ -14,7 +14,7 @@ var ErrClosed = errors.New("smtp: write to closed content writer")
 // The caller has to close it before the next call to a method on w.
 // Without a buffer (len(buffer) == 0) the unbuffered bdat writer is returned,
 // buffering into an empty buffer would never make progress.
-func NewBdatWriterBuffered(writer *bufio.Writer, read func() error, size int, buffer []byte) io.WriteCloser {
+func NewBdatWriterBuffered(writer *bufio.Writer, read func() error, size int64, buffer []byte) io.WriteCloser {
 	if len(buffer) == 0 {
 		return NewBdat(writer, read, size)
 	}
@@ -37,7 +37,7 @@ type BdatBuffered struct {
 
 // Reset sets d up to write a new message like NewBdatWriterBuffered, the buffer
 // must not be empty. It lets a connection reuse its writer for every message.
-func (d *BdatBuffered) Reset(writer *bufio.Writer, read func() error, size int, buffer []byte) {
+func (d *BdatBuffered) Reset(writer *bufio.Writer, read func() error, size int64, buffer []byte) {
 	*d = BdatBuffered{buffer: buffer}
 	d.writer.Reset(writer, read, size)
 }
@@ -138,7 +138,7 @@ func (d *BdatBuffered) Close() error {
 		// force bdat last, if size is unknown
 		if !d.writer.knownSize {
 			d.writer.knownSize = true
-			d.writer.remainingSize = d.position
+			d.writer.remainingSize = int64(d.position)
 		}
 		if _, err := d.writer.Write(d.buffer[:d.position]); err != nil {
 			return err

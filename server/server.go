@@ -317,6 +317,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		sender:   s.newSender(conn),
 		receiver: s.newReceiver(conn),
 	}
+	c.tx.Rcpts = c.rcpts[:0]
 	c.renewDeadline() // for the greeting
 
 	var ip string

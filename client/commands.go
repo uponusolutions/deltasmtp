@@ -279,7 +279,7 @@ func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]strin
 // isn't sent before ContentResponse, which returns the writer.
 //
 // If server returns an error, it will be of type *deltasmtp.StatusError.
-func (c *Client) Content(size int) (*ContentCloser, error) {
+func (c *Client) Content(size int64) (*ContentCloser, error) {
 	if c.ChunkingActive() {
 		if c.PipeliningActive() {
 			return nil, ErrContentPending
@@ -291,7 +291,7 @@ func (c *Client) Content(size int) (*ContentCloser, error) {
 
 // ContentResponse returns the writer of the message after Content returned
 // ErrContentPending: it reads the reply to DATA, or sends BDAT.
-func (c *Client) ContentResponse(size int) (*ContentCloser, error) {
+func (c *Client) ContentResponse(size int64) (*ContentCloser, error) {
 	if c.ChunkingActive() {
 		return c.Bdat(size)
 	}
@@ -347,7 +347,7 @@ func (c *Client) DataResponse() (*ContentCloser, error) {
 // preceded by one or more calls to Rcpt.
 //
 // If server returns an error, it will be of type *deltasmtp.StatusError.
-func (c *Client) Bdat(size int) (*ContentCloser, error) {
+func (c *Client) Bdat(size int64) (*ContentCloser, error) {
 	if c.session.conn == nil {
 		return nil, ErrNotConnected
 	}

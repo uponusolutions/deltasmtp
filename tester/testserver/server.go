@@ -94,64 +94,40 @@ func (b *Backend) Load(from string, recipients []string) (*tester.Mail, bool) {
 
 // Session is a session of the test server, it stores every received mail in its Backend.
 type Session struct {
+	server.BaseSession
 	backend *Backend
-	mail    *tester.Mail
 }
 
 func newSession(b *Backend) *Session {
-	return &Session{
-		backend: b,
-		mail:    &tester.Mail{},
-	}
-}
-
-// Reset implements server.Session.
-func (s *Session) Reset(ctx context.Context, _ bool) (context.Context, error) {
-	s.mail = &tester.Mail{}
-
-	return ctx, nil
-}
-
-// Close implements server.Session.
-func (s *Session) Close(_ context.Context, _ error) {
-	s.mail = &tester.Mail{}
+	return &Session{backend: b}
 }
 
 // Mail implements server.Session, it calls Backend.Mail if set.
 func (s *Session) Mail(ctx context.Context, from string, options *deltasmtp.MailOptions) error {
 	if s.backend.Mail != nil {
-		if err := s.backend.Mail(ctx, from, options); err != nil {
-			return err
-		}
+		return s.backend.Mail(ctx, from, options)
 	}
-
-	s.mail.From = from
-
 	return nil
 }
 
 // Rcpt implements server.Session, it calls Backend.Rcpt if set.
 func (s *Session) Rcpt(ctx context.Context, to string, options *deltasmtp.RcptOptions) error {
 	if s.backend.Rcpt != nil {
-		if err := s.backend.Rcpt(ctx, to, options); err != nil {
-			return err
-		}
+		return s.backend.Rcpt(ctx, to, options)
 	}
-
-	s.mail.Recipients = append(s.mail.Recipients, to)
-
 	return nil
 }
 
 // Data implements server.Session.
-func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
-	var err error
-
-	if s.mail.Data, err = io.ReadAll(r()); err != nil {
+func (s *Session) Data(_ context.Context, env *server.Envelope, r func() io.Reader) (string, error) {
+	data, err := io.ReadAll(r())
+	if err != nil {
 		return "", err
 	}
-
-	s.backend.Add(s.mail)
-
+	mail := &tester.Mail{From: env.From, Recipients: make([]string, len(env.Rcpts)), Data: data}
+	for i, rcpt := range env.Rcpts {
+		mail.Recipients[i] = rcpt.To
+	}
+	s.backend.Add(mail)
 	return "", nil
 }

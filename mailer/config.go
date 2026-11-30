@@ -41,6 +41,10 @@ func NewConfig(opts ...Option) Config {
 type Security int32
 
 const (
+	// SecurityStartTLS always does starttls and fails if the server doesn't
+	// support it or the TLS handshake fails. This is the default and the zero
+	// value, a Security left unset is the safe choice.
+	SecurityStartTLS Security = 0
 	// SecurityPreferStartTLS tries to use StartTLS but fallbacks to plain if
 	// StartTLS is not available, rejected by the server or the TLS handshake
 	// failed. A handshake failure includes the client rejecting the server
@@ -58,14 +62,11 @@ const (
 	// base64 encoded). This is intended: the mode prefers delivering over
 	// failing. If credentials must never be sent in plain text, use
 	// SecurityStartTLS or SecurityTLS instead.
-	SecurityPreferStartTLS Security = 0
+	SecurityPreferStartTLS Security = 1
 	// SecurityPlain is always just a plain connection.
-	SecurityPlain Security = 1
+	SecurityPlain Security = 2
 	// SecurityTLS connects with implicit TLS (RFC 8314).
-	SecurityTLS Security = 2
-	// SecurityStartTLS always does starttls and fails if the server doesn't
-	// support it or the TLS handshake fails. This is the default.
-	SecurityStartTLS Security = 3
+	SecurityTLS Security = 3
 )
 
 // additionalConfig is the configuration of the mailer on top of the client config.
@@ -151,8 +152,7 @@ func WithSASLClient(cl sasl.Client) Option {
 
 // WithSecurity sets how the connection is secured.
 // Defaults to SecurityStartTLS: STARTTLS is required and the server
-// certificate is verified, otherwise connecting fails. Note that the zero
-// value of Security is SecurityPreferStartTLS, not the default.
+// certificate is verified, otherwise connecting fails.
 func WithSecurity(security Security) Option {
 	return func(c *Config) {
 		c.extra.security = security

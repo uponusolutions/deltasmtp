@@ -44,12 +44,12 @@ func open[M Message](msg M) (content, error) {
 var errNilReader = errors.New("mailer: the message function returned a nil reader")
 
 // size returns the size of the message, 0 if unknown.
-func (m content) size() int {
+func (m content) size() int64 {
 	if m.r == nil {
-		return len(m.data) + len(m.str)
+		return int64(len(m.data) + len(m.str))
 	}
 	if l, ok := m.r.(interface{ Len() int }); ok {
-		return l.Len()
+		return int64(l.Len())
 	}
 	return 0
 }

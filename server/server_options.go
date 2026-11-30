@@ -30,8 +30,7 @@ func WithBackend(backend Backend) Option {
 // WithAddressValidator sets a function which is called for every mailbox
 // (MAIL FROM, RCPT TO and VRFY) after it has been parsed and checked for
 // SMTPUTF8, before it is passed to the session. The null reverse-path "<>" of
-// MAIL FROM and the reserved recipient "<Postmaster>" without domain (RFC 5321
-// section 4.1.1.3) are not addresses and are not validated.
+// MAIL FROM is no address and is not validated.
 //
 // A non-nil error rejects the command. A *deltasmtp.StatusError with a negative reply is
 // sent to the client as it is, any other error results in 553 5.1.7 (MAIL) or

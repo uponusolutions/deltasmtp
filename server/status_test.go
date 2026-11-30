@@ -232,23 +232,6 @@ func TestServer_DataAcceptedUnread(t *testing.T) {
 	expect(t, c, scanner, "Hey\r\n.", "250 ")
 }
 
-// RFC 5321 section 4.1.1.3: every server must accept RCPT TO:<Postmaster>
-// without domain, in any case. It reaches the session as "Postmaster", the
-// address validator isn't asked.
-func TestServer_RcptPostmaster(t *testing.T) {
-	rejectAll := server.WithAddressValidator(func(string) error { return errors.New("rejected") })
-	be, _, c, scanner := testServerAuthenticated(t, nil, rejectAll)
-
-	expect(t, c, scanner, "MAIL FROM:<>", "250 ")
-	expect(t, c, scanner, "RCPT TO:<Postmaster>", "250 ")
-	expect(t, c, scanner, "RCPT TO:<postmaster> NOTIFY=NEVER", "555 ") // parameters are checked as usual
-	expect(t, c, scanner, "RCPT TO:<user@example.org>", "553 ")        // validated as usual
-	expect(t, c, scanner, "DATA", "354 ")
-	expect(t, c, scanner, "Subject: report\r\n\r\nbroken DNS\r\n.", "250 ")
-	require.Len(t, be.messages, 1)
-	require.Equal(t, []string{"Postmaster"}, be.messages[0].To)
-}
-
 // A panicking Session.Close is recovered like any panic of a session, the
 // server goes on (it used to run Close again and crash the process).
 func TestServer_SessionClosePanics(t *testing.T) {
@@ -316,15 +299,24 @@ func TestServer_ReadErrorDuringMessageCloses(t *testing.T) {
 	}
 }
 
-// A negative VRFY status counts for WithMaxErrors like a rejection returned as
-// error: addresses can't be probed without limit.
-func TestServer_VerifyNegativeStatusCounted(t *testing.T) {
-	be := &backend{verifyStatus: deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user")}
+// A VRFY rejection counts for WithMaxErrors: addresses can't be probed without
+// limit.
+func TestServer_VerifyRejectionCounted(t *testing.T) {
+	be := &backend{verifyErr: deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()}
 	_, _, c, scanner := testServerAuthenticated(t, be, server.WithMaxErrors(3))
 	expect(t, c, scanner, "VRFY <a@example.org>", "550 5.1.1 ")
 	expect(t, c, scanner, "VRFY <b@example.org>", "550 5.1.1 ")
 	expect(t, c, scanner, "VRFY <c@example.org>", "550 5.1.1 ")
 	requirePrefix(t, readReply(t, c, scanner), "421 4.7.0 ")
+	require.False(t, scanner.Scan())
+}
+
+// A negative status without an error is a bug of the session, it closes the
+// connection like any other error, see VerifySession.
+func TestServer_VerifyNegativeStatus(t *testing.T) {
+	be := &backend{verifyStatus: deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user")}
+	_, _, c, scanner := testServerAuthenticated(t, be)
+	expect(t, c, scanner, "VRFY <a@example.org>", "421 4.4.0 ")
 	require.False(t, scanner.Scan())
 }
 

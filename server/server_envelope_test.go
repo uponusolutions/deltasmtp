@@ -417,3 +417,53 @@ func TestServer_duplicateParameter(t *testing.T) {
 	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov> SIZE=10", "250 ")
 	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk> RRVS=2020-01-01T00:00:00Z rrvs=2020-01-01T00:00:00Z", "501 5.5.4 ")
 }
+
+// VRFY and RCPT only take a mailbox: no user name (RFC 5321 section 3.5.1
+// allows one in VRFY) and no <Postmaster> (RFC 5321 section 4.1.1.3 requires
+// it in RCPT), see AGENTS.md.
+func TestServer_mailboxOnly(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+
+	for _, arg := range []string{"smith@example.org", "<smith@example.org>", "<Postmaster@example.org>"} {
+		expect(t, c, scanner, "VRFY "+arg, "252 ")
+	}
+	for _, arg := range []string{"smith", `"John Smith"`, "Postmaster", "<Postmaster>"} {
+		expect(t, c, scanner, "VRFY "+arg, "501 5.5.2 ")
+	}
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	for _, arg := range []string{"<Postmaster>", "<postmaster> NOTIFY=NEVER", "Postmaster", "<smith>"} {
+		expect(t, c, scanner, "RCPT TO:"+arg, "501 5.5.2 ")
+	}
+	expect(t, c, scanner, "RCPT TO:<Postmaster@example.org>", "250 ")
+}
+
+// Data gets the envelope of its transaction: the sender, the MAIL options and
+// the accepted recipients with their options. It is reset for the next one.
+func TestServer_envelope(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableDSN(true))
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov> SIZE=5", "250 ")
+	expect(t, c, scanner, "RCPT TO:<a@example.org> NOTIFY=NEVER", "250 ")
+	expect(t, c, scanner, "RCPT TO:<bad", "501 ") // not in the envelope
+	expect(t, c, scanner, "RCPT TO:<b@example.org>", "250 ")
+	expect(t, c, scanner, "DATA", "354 ")
+	expect(t, c, scanner, "Hey\r\n.", "250 ")
+
+	expect(t, c, scanner, "MAIL FROM:<>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<c@example.org>", "250 ")
+	expect(t, c, scanner, "DATA", "354 ")
+	expect(t, c, scanner, "Ho\r\n.", "250 ")
+
+	require.Len(t, be.messages, 2)
+	m := be.messages[0]
+	require.Equal(t, "root@nsa.gov", m.From)
+	require.Equal(t, int64(5), m.Opts.Size)
+	require.Equal(t, []string{"a@example.org", "b@example.org"}, m.To)
+	require.Equal(t, []deltasmtp.DSNNotify{deltasmtp.DSNNotifyNever}, m.RcptOpts[0].Notify)
+	require.Nil(t, m.RcptOpts[1].Notify)
+
+	m = be.messages[1]
+	require.Empty(t, m.From)
+	require.Equal(t, []string{"c@example.org"}, m.To)
+}

@@ -11,7 +11,7 @@ import (
 //
 //	type mySession struct{ server.BaseSession }
 //
-//	func (s *mySession) Data(ctx context.Context, r func() io.Reader) (string, error) { ... }
+//	func (s *mySession) Data(ctx context.Context, env *server.Envelope, r func() io.Reader) (string, error) { ... }
 //
 // It has no Data on purpose, so a session which forgets it doesn't compile instead of
 // silently dropping every message.

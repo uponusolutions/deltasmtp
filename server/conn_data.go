@@ -28,14 +28,14 @@ type messageReader struct {
 // handleData receives a message with DATA (RFC 5321 section 4.1.1.4).
 func (c *Conn) handleData(arg string) error {
 	// at least a single recipient needs to be set
-	if c.tx.recipients == 0 {
+	if len(c.tx.Rcpts) == 0 {
 		return deltasmtp.ErrNoRecipients
 	}
 
 	if arg != "" {
 		return deltasmtp.ErrDataArgs
 	}
-	if c.tx.binarymime {
+	if c.tx.MailOptions.Body == deltasmtp.BodyBinaryMIME {
 		return deltasmtp.ErrDataBINARYMIME
 	}
 
@@ -43,7 +43,7 @@ func (c *Conn) handleData(arg string) error {
 	c.data.isBdat = false
 	c.data.started = false
 
-	uuid, err := c.session.Data(c.ctx, c.data.open)
+	uuid, err := c.session.Data(c.ctx, &c.tx, c.data.open)
 
 	// an error which isn't a rejection will always terminate the connection
 	if _, ok := rejection(err); err != nil && !ok {
@@ -147,7 +147,7 @@ func (c *Conn) handleBdat(arg string) error {
 	c.setDataDeadline()
 
 	// at least a single recipient needs to be set
-	if c.tx.recipients == 0 {
+	if len(c.tx.Rcpts) == 0 {
 		if err = c.discardBdat(size); err != nil {
 			return err
 		}
@@ -159,7 +159,7 @@ func (c *Conn) handleBdat(arg string) error {
 	c.data.closed = false
 	c.data.bdat.Reset(size, last, c.server.maxMessageBytes, c.receiver, c.data.nextCommand)
 
-	queueid, err := c.session.Data(c.ctx, c.data.open)
+	queueid, err := c.session.Data(c.ctx, &c.tx, c.data.open)
 	return c.finishBdat(queueid, err)
 }
 

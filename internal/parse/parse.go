@@ -192,24 +192,6 @@ func (p *Parser) Path() (string, error) {
 	return mbox, nil
 }
 
-// Postmaster is the reserved recipient without domain every SMTP server must
-// accept (RFC 5321 section 4.1.1.3), returned by ForwardPath for "<Postmaster>".
-const Postmaster = "Postmaster"
-
-// ForwardPath parses the argument of RCPT TO (RFC 5321 section 4.1.1.3):
-//
-//	"<Postmaster>" / "<Postmaster@" Domain ">" / Forward-path
-//
-// The reserved "<Postmaster>" (case-insensitive) is returned as Postmaster,
-// anything else is parsed by Path.
-func (p *Parser) ForwardPath() (string, error) {
-	if rest, ok := CutPrefixFold(p.S, "<"+Postmaster+">"); ok && (rest == "" || rest[0] == ' ') {
-		p.S, _ = strings.CutPrefix(rest, " ")
-		return Postmaster, nil
-	}
-	return p.Path()
-}
-
 // adl parses the remainder of an A-d-l (the leading '@' has been consumed)
 // including the terminating ':'.
 func (p *Parser) adl() error {

@@ -15,7 +15,7 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 		return deltasmtp.ErrHeloArgRequired
 	}
 
-	// Set before Session.Reset below, so it can read them with Conn.Esmtp and
+	// Set before Session.Reset below, so it can read them with Conn.ESMTP and
 	// Conn.Hostname.
 	c.client.esmtp = esmtp
 	c.client.helo = domain
@@ -30,7 +30,7 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 		}
 	}
 
-	if c.server.enforceSecureConnection && !c.IsTLS() {
+	if c.server.enforceSecureConnection && !c.isTLS() {
 		c.state = stateEnforceSecureConnection
 	} else if c.server.enforceAuthentication && !c.client.didAuth {
 		c.state = stateEnforceAuthentication
@@ -61,7 +61,7 @@ func (c *Conn) handleGreetResponse() *deltasmtp.Status {
 
 	lines = append(lines, c.server.hostname+" greets "+c.client.helo)
 	lines = append(lines, ext.beforeTLS...)
-	if !c.IsTLS() && c.server.tlsConfig != nil {
+	if !c.isTLS() && c.server.tlsConfig != nil {
 		lines = append(lines, "STARTTLS")
 	}
 	if len(c.client.mechanisms) > 0 {

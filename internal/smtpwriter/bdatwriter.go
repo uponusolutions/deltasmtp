@@ -23,7 +23,7 @@ var (
 // If size is known (> 0) the message is sent as a single chunk, otherwise
 // every write is sent as its own chunk.
 // The caller has to close it before the next call to a method on w.
-func NewBdat(writer *bufio.Writer, read func() error, size int) io.WriteCloser {
+func NewBdat(writer *bufio.Writer, read func() error, size int64) io.WriteCloser {
 	d := &Bdat{}
 	d.Reset(writer, read, size)
 	return d
@@ -31,7 +31,7 @@ func NewBdat(writer *bufio.Writer, read func() error, size int) io.WriteCloser {
 
 // Reset sets d up to write a new message like a Bdat of NewBdat. It lets a
 // connection reuse its writer for every message.
-func (d *Bdat) Reset(writer *bufio.Writer, read func() error, size int) {
+func (d *Bdat) Reset(writer *bufio.Writer, read func() error, size int64) {
 	*d = Bdat{
 		w:             writer,
 		read:          read,
@@ -45,12 +45,12 @@ type Bdat struct {
 	w    *bufio.Writer
 	read func() error
 	// size still expected to be written
-	remainingSize int
+	remainingSize int64
 	// if true then size is known, so remainingSize is respected
 	knownSize bool
 	// if larger then 0 bdat command is send and some bytes are left to write
 	// only used if knownSize is true
-	remainingChunkSize int
+	remainingChunkSize int64
 	// err is sticky: after a failed or rejected chunk nothing more is sent
 	// (RFC 3030 section 2: no further BDAT after a 4xx or 5xx reply).
 	err error
@@ -76,7 +76,7 @@ func (d *Bdat) writeChunks(b []byte) (int, error) {
 	}
 	// Checked before anything is written: a too long message must not complete
 	// the single LAST chunk cut off, the server would accept it.
-	if d.knownSize && len(b) > d.remainingSize {
+	if d.knownSize && int64(len(b)) > d.remainingSize {
 		return 0, ErrSize
 	}
 	// With a known size b continues the single chunk, otherwise it is a chunk.
@@ -92,10 +92,10 @@ func (d *Bdat) write(b []byte) (int, error) {
 	}
 
 	if d.remainingChunkSize > 0 {
-		d.remainingChunkSize -= n
+		d.remainingChunkSize -= int64(n)
 	}
 	if d.knownSize {
-		d.remainingSize -= n
+		d.remainingSize -= int64(n)
 	}
 	return n, nil
 }
@@ -104,7 +104,7 @@ func (d *Bdat) write(b []byte) (int, error) {
 // if size is known a single chunk with the remaining size is started
 func (d *Bdat) writeBdat(b []byte, last bool) (n int, err error) {
 	if d.remainingChunkSize == 0 {
-		size := len(b)
+		size := int64(len(b))
 		if d.knownSize {
 			size = d.remainingSize
 			d.remainingChunkSize = size
@@ -137,9 +137,9 @@ func (d *Bdat) writeBdat(b []byte, last bool) (n int, err error) {
 }
 
 // bdat writes the command BDAT <SIZE> [LAST]\r\n
-func (d *Bdat) bdat(size int, last bool) error {
+func (d *Bdat) bdat(size int64, last bool) error {
 	b := append(d.w.AvailableBuffer(), prefix...)
-	b = strconv.AppendInt(b, int64(size), 10)
+	b = strconv.AppendInt(b, size, 10)
 	if last {
 		b = append(b, lastcrlf...)
 	} else {

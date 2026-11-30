@@ -12,7 +12,7 @@ import (
 
 type baseOnlySession struct{ server.BaseSession }
 
-func (baseOnlySession) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (baseOnlySession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, err := io.Copy(io.Discard, r())
 	return "", err
 }

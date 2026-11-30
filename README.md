@@ -218,9 +218,10 @@ func (*Backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context
 func (s *Session) Mail(ctx context.Context, from string, opts *deltasmtp.MailOptions) error { ... }
 func (s *Session) Rcpt(ctx context.Context, to string, opts *deltasmtp.RcptOptions) error   { ... }
 
-// Data must consume the reader completely before returning.
+// env holds the sender and the accepted recipients with their options, it is
+// only valid until Data returns. The server discards what isn't read.
 // The returned queue id ends up in the 250 reply as "OK: queued as <id>".
-func (s *Session) Data(ctx context.Context, r func() io.Reader) (string, error) { ... }
+func (s *Session) Data(ctx context.Context, env *server.Envelope, r func() io.Reader) (string, error) { ... }
 ```
 
 ```go
@@ -250,8 +251,11 @@ through the session logger and answered with a generic temporary failure (e.g.
 `server.VerifySession`, `server.AuthSession` and `server.STARTTLSSession`;
 without them the server's logger is used, VRFY is answered with 252, no AUTH
 mechanism is offered and STARTTLS uses the server's TLS config.
+`Conn.Authenticated` reports whether the client succeeded with AUTH; the
+identity is known to the session's SASL server.
 `VerifySession.Verify` returns a positive `*deltasmtp.Status` to answer VRFY,
-`nil` answers 252.
+`nil` answers 252, a rejection is returned as error. It only receives a mailbox, a user name like `VRFY smith`
+(RFC 5321 section 3.5.1) is rejected with 501.
 
 `server.WithEnforceSecureConnection` rejects everything except EHLO, HELO, NOOP,
 VRFY, STARTTLS and QUIT until the connection is encrypted (see the option for
@@ -259,9 +263,8 @@ the details on RSET and BDAT), and
 `server.WithEnforceAuthentication` rejects MAIL until authentication succeeded.
 
 Every address in MAIL FROM, RCPT TO and VRFY is checked by an address
-validator before it reaches the session, except the null sender `<>` and the
-reserved recipient `<Postmaster>` without domain, which every server must accept
-(RFC 5321) and which reaches `Session.Rcpt` as `Postmaster`; a rejected address gets 553 5.1.7
+validator before it reaches the session, except the null sender `<>`; a
+rejected address gets 553 5.1.7
 (MAIL) or 553 5.1.3 (RCPT and VRFY). The default, `server.UTF8Clean`, rejects
 addresses with characters that make them look different from what they are,
 which RFC 6531 otherwise allows: bidirectional formatting characters, line and

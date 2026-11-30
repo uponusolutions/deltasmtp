@@ -101,7 +101,7 @@ func (*deltaSession) Mail(_ context.Context, _ string, _ *deltasmtp.MailOptions)
 
 func (*deltaSession) Rcpt(_ context.Context, _ string, _ *deltasmtp.RcptOptions) error { return nil }
 
-func (*deltaSession) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (*deltaSession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, err := io.Copy(io.Discard, r())
 	return "", err
 }

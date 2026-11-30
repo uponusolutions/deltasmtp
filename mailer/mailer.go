@@ -130,7 +130,7 @@ func (c *Mailer) connectAddress(ctx context.Context, addr string) error {
 // startTLS starts TLS if the server offers it, without it fails only
 // SecurityStartTLS (ErrNoSTARTTLS).
 func (c *Mailer) startTLS(addr string) error {
-	if ok, _ := c.client.Extension("STARTTLS"); !ok {
+	if _, ok := c.client.Extension("STARTTLS"); !ok {
 		if c.cfg.security == SecurityStartTLS {
 			_ = c.Disconnect()
 			return ErrNoSTARTTLS
@@ -144,7 +144,7 @@ func (c *Mailer) startTLS(addr string) error {
 // auth authenticates with the SASL client if there is one and the server
 // offers AUTH.
 func (c *Mailer) auth() error {
-	if ok, _ := c.client.Extension("AUTH"); !ok || c.cfg.saslClient == nil {
+	if _, ok := c.client.Extension("AUTH"); !ok || c.cfg.saslClient == nil {
 		return nil
 	}
 	if err := c.client.Auth(c.cfg.saslClient); err != nil {
@@ -277,6 +277,6 @@ func (c *Mailer) maxRecipients() int {
 
 // supportsUTF8 reports whether the server supports SMTPUTF8.
 func (c *Mailer) supportsUTF8() bool {
-	ok, _ := c.client.Extension("SMTPUTF8")
+	_, ok := c.client.Extension("SMTPUTF8")
 	return ok
 }

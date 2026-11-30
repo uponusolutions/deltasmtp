@@ -70,8 +70,9 @@ type Conn struct {
 	server *Server
 
 	session Session
-	client  clientState // what the client negotiated
-	tx      transaction // current mail transaction
+	client  clientState  // what the client negotiated
+	tx      Envelope     // current mail transaction, From and MailOptions set by MAIL
+	rcpts   [4]Recipient // initial backing array of tx.Rcpts, saves an allocation
 
 	transactions int  // MAIL commands in this session (RFC 9422 MAILMAX)
 	errors       int  // rejected commands since the last accepted recipient or message
@@ -90,12 +91,11 @@ type clientState struct {
 	didAuth    bool     // client is authenticated
 }
 
-// transaction holds the state of a mail transaction. It is reset by MAIL,
-// RSET and after the message has been received.
-type transaction struct {
-	binarymime bool // BODY=BINARYMIME was given in MAIL
-	smtputf8   bool // SMTPUTF8 was given in MAIL
-	recipients int  // number of accepted recipients
+// resetTx ends the mail transaction (MAIL, RSET, after a message). The
+// recipients keep their backing array, a session reuses it.
+func (c *Conn) resetTx() {
+	clear(c.tx.Rcpts) // don't keep the old recipients alive
+	c.tx = Envelope{Rcpts: c.tx.Rcpts[:0]}
 }
 
 // run loops until an error occurs (quit for example). A handler writes a
@@ -357,8 +357,8 @@ func (c *Conn) TLSConnectionState() (tls.ConnectionState, bool) {
 	return tc.ConnectionState(), true
 }
 
-// IsTLS returns if the connection is encrypted by tls.
-func (c *Conn) IsTLS() bool {
+// isTLS reports whether the connection is encrypted by TLS.
+func (c *Conn) isTLS() bool {
 	_, ok := c.conn.(*tls.Conn)
 	return ok
 }
@@ -368,14 +368,17 @@ func (c *Conn) Hostname() string {
 	return c.client.helo
 }
 
-// Esmtp returns true if ESMTP was used (EHLO instead of HELO).
-func (c *Conn) Esmtp() bool {
+// ESMTP reports whether ESMTP was used (EHLO instead of HELO).
+func (c *Conn) ESMTP() bool {
 	return c.client.esmtp
 }
 
-// Mechanisms returns the allowed auth mechanism for this connection.
-func (c *Conn) Mechanisms() []string {
-	return c.client.mechanisms
+// Authenticated reports whether the client succeeded with AUTH. The identity
+// is known to the sasl.Server returned by AuthSession.Auth (e.g. its
+// authenticator callback), the server doesn't get it. False again after
+// STARTTLS, the client has to authenticate again (RFC 3207 section 4.2).
+func (c *Conn) Authenticated() bool {
+	return c.client.didAuth
 }
 
 // Conn returns the connection.
@@ -546,7 +549,7 @@ func (c *Conn) reset() error {
 		c.state = stateGreeted
 	}
 
-	c.tx = transaction{}
+	c.resetTx()
 
 	ctx, err := c.session.Reset(c.ctx, c.state == stateUpgrade)
 	// A session returning an error usually returns a nil context with it, which must not

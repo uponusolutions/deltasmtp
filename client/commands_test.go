@@ -152,7 +152,7 @@ func TestClientChunking(t *testing.T) {
 
 	// send connects a client with opts to a fake CHUNKING server, sends body
 	// and returns what was written to the server.
-	send := func(t *testing.T, size int, src io.Reader, opts ...Option) string {
+	send := func(t *testing.T, size int64, src io.Reader, opts ...Option) string {
 		c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n"+strings.Repeat("250 2.0.0 OK\r\n", 8), opts...)
 		require.NoError(t, c.ehlo())
 
@@ -167,7 +167,7 @@ func TestClientChunking(t *testing.T) {
 	plain := func(s string) io.Reader { return struct{ io.Reader }{strings.NewReader(s)} }
 
 	t.Run("known size is sent as single chunk", func(t *testing.T) {
-		out := send(t, len(body), plain(body))
+		out := send(t, int64(len(body)), plain(body))
 		require.Equal(t, 1, strings.Count(out, "BDAT "))
 		require.Contains(t, out, "BDAT "+strconv.Itoa(len(body))+" LAST\r\n")
 	})
@@ -280,7 +280,7 @@ func TestClientContentWritersReused(t *testing.T) {
 			name:    "BDAT known size",
 			ext:     "CHUNKING",
 			reply:   "250 2.0.0 OK\r\n",
-			content: func(c *Client, msg string) (*ContentCloser, error) { return c.Bdat(len(msg)) },
+			content: func(c *Client, msg string) (*ContentCloser, error) { return c.Bdat(int64(len(msg))) },
 			want:    []string{"BDAT 10 LAST\r\nno newline", "BDAT 6 LAST\r\n.dot\r\n"},
 		},
 		{

@@ -15,15 +15,15 @@ import (
 type Backend struct{}
 
 // NewSession is called once per connection, before the server's greeting.
-func (*Backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
-	return ctx, &Session{}, nil
+func (*Backend) NewSession(ctx context.Context, c *server.Conn) (context.Context, server.Session, error) {
+	return ctx, &Session{conn: c}, nil
 }
 
 // A Session holds the state of one connection. BaseSession provides Reset and
 // Close, which this example doesn't need.
 type Session struct {
 	server.BaseSession
-	auth bool
+	conn *server.Conn
 }
 
 // AuthMechanisms returns a slice of available auth mechanisms; only PLAIN is
@@ -33,18 +33,17 @@ func (*Session) AuthMechanisms(_ context.Context) []string {
 }
 
 // Auth is the handler for supported authenticators.
-func (s *Session) Auth(_ context.Context, _ string) (sasl.Server, error) {
+func (*Session) Auth(_ context.Context, _ string) (sasl.Server, error) {
 	return sasl.NewPlainServer(func(_, username, password string) error {
 		if username != "username" || password != "password" {
 			return deltasmtp.ErrAuthFailed // 535, a plain error would be a temporary 454
 		}
-		s.auth = true
 		return nil
 	}), nil
 }
 
 func (s *Session) Mail(_ context.Context, from string, _ *deltasmtp.MailOptions) error {
-	if !s.auth {
+	if !s.conn.Authenticated() {
 		return deltasmtp.ErrAuthRequired
 	}
 	log.Println("Mail from:", from)
@@ -52,15 +51,15 @@ func (s *Session) Mail(_ context.Context, from string, _ *deltasmtp.MailOptions)
 }
 
 func (s *Session) Rcpt(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
-	if !s.auth {
+	if !s.conn.Authenticated() {
 		return deltasmtp.ErrAuthRequired
 	}
 	log.Println("Rcpt to:", to)
 	return nil
 }
 
-func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
-	if !s.auth {
+func (s *Session) Data(_ context.Context, env *server.Envelope, r func() io.Reader) (string, error) {
+	if !s.conn.Authenticated() {
 		return "", deltasmtp.ErrAuthRequired
 	}
 
@@ -68,7 +67,7 @@ func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	log.Println("Data:", string(b))
+	log.Println("Data from", env.From, "to", len(env.Rcpts), "recipients:", string(b))
 	return "", nil
 }
 

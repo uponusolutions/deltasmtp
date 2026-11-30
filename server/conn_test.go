@@ -38,7 +38,7 @@ func TestServer_otherCommands(t *testing.T) {
 	_, _, c, scanner := testServerAuthenticated(t, nil)
 
 	expect(t, c, scanner, "HELP", "502 ")
-	expect(t, c, scanner, "VRFY test", "501 ")
+	expect(t, c, scanner, "VRFY test", "501 ") // no user names, see AGENTS.md
 	expect(t, c, scanner, "VRFY test@a.de", "252 ")
 	expect(t, c, scanner, "NOOP", "250 ")
 	expect(t, c, scanner, "RSET", "250 ")

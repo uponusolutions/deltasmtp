@@ -37,7 +37,7 @@ func (c *Conn) handleMail(arg string) error {
 
 	opts := &deltasmtp.MailOptions{}
 
-	c.tx = transaction{}
+	c.resetTx()
 	for _, arg := range args {
 		if err := c.mailParam(opts, arg); err != nil {
 			return err
@@ -55,11 +55,10 @@ func (c *Conn) handleMail(arg string) error {
 		}
 	}
 
-	c.tx.smtputf8 = opts.SMTPUTF8
-
 	if err := c.session.Mail(c.ctx, from, opts); err != nil {
 		return c.newStatusError(deltasmtp.ErrMailNotAccepted, err)
 	}
+	c.tx.From, c.tx.MailOptions = from, opts
 
 	c.state = stateMail
 	c.writeOK("Roger, accepting mail from <", from, ">")
@@ -107,7 +106,6 @@ func (c *Conn) mailParam(opts *deltasmtp.MailOptions, arg parse.Arg) error {
 			if !c.server.enableBINARYMIME {
 				return deltasmtp.ErrBINARYMIMENotImplemented
 			}
-			c.tx.binarymime = true
 		case deltasmtp.Body7Bit, deltasmtp.Body8BitMIME:
 			// This space is intentionally left blank
 		default:
@@ -221,22 +219,19 @@ func (c *Conn) handleRcpt(arg string) error {
 	}
 
 	p := parse.Parser{S: strings.TrimSpace(arg)}
-	recipient, err := p.ForwardPath()
+	recipient, err := p.Path()
 	if err != nil {
 		return pathError(err, deltasmtp.ErrRcptSyntax)
 	}
-	if !c.tx.smtputf8 && !parse.IsASCII(recipient) {
+	if !c.tx.MailOptions.SMTPUTF8 && !parse.IsASCII(recipient) {
 		return deltasmtp.ErrNonASCIIRecipient
 	}
 
-	// The reserved Postmaster without domain is no mailbox, it must be accepted.
-	if recipient != parse.Postmaster {
-		if err := c.validateAddress(recipient, deltasmtp.ErrRcptAddressNotAccepted); err != nil {
-			return err
-		}
+	if err := c.validateAddress(recipient, deltasmtp.ErrRcptAddressNotAccepted); err != nil {
+		return err
 	}
 
-	if c.server.maxRecipients > 0 && c.tx.recipients >= c.server.maxRecipients {
+	if c.server.maxRecipients > 0 && len(c.tx.Rcpts) >= c.server.maxRecipients {
 		// Not counted for WithMaxErrors: a client that doesn't know the limit
 		// (no LIMITS) pipelines further recipients and sends them later (RFC 5321
 		// section 4.5.3.1.10), like Postfix's smtpd_recipient_overshoot_limit.
@@ -276,7 +271,7 @@ func (c *Conn) handleRcpt(arg string) error {
 		return c.newStatusError(deltasmtp.ErrRcptNotAccepted, err)
 	}
 
-	c.tx.recipients++
+	c.tx.Rcpts = append(c.tx.Rcpts, Recipient{To: recipient, Options: opts})
 	c.errors = 0 // see WithMaxErrors
 	c.writeOK("I'll make sure <", recipient, "> gets this")
 	return nil
@@ -375,9 +370,8 @@ func (c *Conn) handleVrfy(arg string) error {
 		}
 	}
 	if status.Code >= 400 {
-		// A rejection like one returned as error: counted for WithMaxErrors,
-		// probing addresses with VRFY is limited like with RCPT.
-		return status.Err()
+		// A rejection has to be returned as error, see VerifySession.
+		return fmt.Errorf("smtp: Verify returned the negative status %d without error", status.Code)
 	}
 	return c.reply(status)
 }

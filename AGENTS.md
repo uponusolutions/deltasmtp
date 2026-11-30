@@ -15,6 +15,20 @@
 - Limits and timeouts are bounded by default; a zero (or negative) value disables them.
 - Tests assert the literal default values.
 
+## RFC design decisions
+
+Deliberate choices, don't report them as RFC issues or change them:
+
+- VRFY only accepts a mailbox (`<user@domain>` or `user@domain`). A user name
+  (`VRFY smith`, allowed by RFC 5321 section 3.5.1) and `<Postmaster>` are
+  rejected with 501, so `VerifySession.Verify` always gets a mailbox.
+- RCPT only accepts a mailbox as well: `<Postmaster>` without domain is rejected
+  with 501, although RFC 5321 section 4.1.1.3 requires a server to accept it.
+  `<Postmaster@domain>` is a normal mailbox, so `Session.Rcpt` always gets one.
+- The mailer sends SMTPUTF8 whenever the server supports it, also for an ASCII
+  message: raw UTF-8 in a header needs it too (RFC 6532), and a reader can't be
+  checked without buffering it.
+
 ## Releases
 
 - There is no `CHANGELOG.md`: changes are documented in the GitHub releases.

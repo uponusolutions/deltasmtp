@@ -31,7 +31,7 @@ func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions
 	c := t.c
 	defer msg.close()
 	size := msg.size()
-	opts.Size = cmp.Or(opts.Size, int64(size))
+	opts.Size = cmp.Or(opts.Size, size)
 	// Design decision: SMTPUTF8 whenever the server supports it, also for an ASCII
 	// message. Raw UTF-8 in a header needs it as well (RFC 6532), but a reader can't
 	// be checked without buffering it. The price: a strict relay bounces the mail if
@@ -67,7 +67,7 @@ func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions
 // further RCPTs, is deferred and the accepted ones are learned as limit.
 // The transaction may be left open, the caller has to end it.
 func (t *transaction) prepare(from string, mailOptions *deltasmtp.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
-	size int,
+	size int64,
 ) (*client.ContentCloser, error) {
 	c := t.c
 	pipelining := c.client.PipeliningActive()
@@ -182,7 +182,7 @@ func (t *transaction) rcptResult(i int, err error) error {
 
 // contentResponse reads the response to the pipelined DATA (or sends BDAT). Without an
 // accepted recipient its failure is expected, a 421 closes the connection.
-func (t *transaction) contentResponse(size int) (*client.ContentCloser, error) {
+func (t *transaction) contentResponse(size int64) (*client.ContentCloser, error) {
 	c := t.c
 	if len(t.accepted) > 0 {
 		return c.client.ContentResponse(size)

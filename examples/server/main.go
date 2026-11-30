@@ -102,16 +102,11 @@ func (b *backend) NewSession(ctx context.Context, c *server.Conn) (context.Conte
 	return ctx, &session{backend: b}, nil
 }
 
-// session is the state of one connection: the envelope of the current mail.
+// session is one connection, the server passes the envelope to Data. It
+// accepts every sender (BaseSession.Mail).
 type session struct {
+	server.BaseSession
 	backend *backend
-	from    string
-	to      []string
-}
-
-func (s *session) Reset(ctx context.Context, _ bool) (context.Context, error) {
-	s.from, s.to = "", nil
-	return ctx, nil
 }
 
 func (s *session) Close(_ context.Context, err error) {
@@ -120,28 +115,21 @@ func (s *session) Close(_ context.Context, err error) {
 	}
 }
 
-func (s *session) Mail(_ context.Context, from string, _ *deltasmtp.MailOptions) error {
-	s.from = from // "" is the null sender of bounces
-	return nil
-}
-
 // errNoSuchUser rejects recipients of other domains, a permanent 550.
 var errNoSuchUser = deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user here").Err()
 
 func (s *session) Rcpt(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
-	// Every server must accept mail for the postmaster (RFC 5321).
 	_, domain, _ := strings.Cut(to, "@")
-	if to != "Postmaster" && !strings.EqualFold(domain, s.backend.domain) {
+	if !strings.EqualFold(domain, s.backend.domain) {
 		return errNoSuchUser
 	}
-	s.to = append(s.to, to)
 	return nil
 }
 
 // errLocal rejects a message the server couldn't store, the client tries again.
 var errLocal = deltasmtp.NewStatus(451, deltasmtp.EnhancedCode{4, 3, 0}, "Local error, try again later").Err()
 
-func (s *session) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (s *session) Data(_ context.Context, env *server.Envelope, r func() io.Reader) (string, error) {
 	// WithMaxMessageBytes bounds the message, reading it into memory is safe.
 	var msg bytes.Buffer
 	if _, err := msg.ReadFrom(r()); err != nil {
@@ -151,8 +139,13 @@ func (s *session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	}
 
 	id := fmt.Sprintf("%d-%d", time.Now().Unix(), s.backend.queued.Add(1))
-	log := s.backend.logger.With(slog.String("id", id), slog.String("from", s.from),
-		slog.Any("to", s.to), slog.Int("bytes", msg.Len()))
+	to := make([]string, len(env.Rcpts))
+	for i, rcpt := range env.Rcpts {
+		to[i] = rcpt.To
+	}
+	// From is "" for the null sender of bounces.
+	log := s.backend.logger.With(slog.String("id", id), slog.String("from", env.From),
+		slog.Any("to", to), slog.Int("bytes", msg.Len()))
 
 	if s.backend.dir != "" {
 		if err := os.WriteFile(filepath.Join(s.backend.dir, id+".eml"), msg.Bytes(), 0o600); err != nil {

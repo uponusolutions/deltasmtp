@@ -415,10 +415,9 @@ func (c *Client) TLSConnectionState() (tls.ConnectionState, bool) {
 // The extension name is case-insensitive. If the extension is supported,
 // Extension also returns a string that contains any parameters the
 // server specifies for the extension.
-func (c *Client) Extension(ext string) (bool, string) {
-	ext = strings.ToUpper(ext)
-	param, ok := c.session.ext[ext]
-	return ok, param
+func (c *Client) Extension(ext string) (param string, ok bool) {
+	param, ok = c.session.ext[strings.ToUpper(ext)]
+	return param, ok
 }
 
 // SupportsAuth checks whether an authentication mechanism is supported.
@@ -439,12 +438,12 @@ func (c *Client) SupportsAuth(mech string) bool {
 // 0 means unlimited.
 //
 // If the server doesn't convey this information, ok = false is returned.
-func (c *Client) MaxMessageSize() (size int, ok bool) {
+func (c *Client) MaxMessageSize() (size int64, ok bool) {
 	v := c.session.ext["SIZE"]
 	if v == "" {
 		return 0, false
 	}
-	size, err := strconv.Atoi(v)
+	size, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || size < 0 {
 		return 0, false
 	}

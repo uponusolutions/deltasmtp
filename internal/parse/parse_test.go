@@ -179,30 +179,6 @@ func TestIsASCII(t *testing.T) {
 	}
 }
 
-// RFC 5321 section 4.1.1.3: RCPT accepts the reserved "<Postmaster>" without
-// domain, any other forward-path like Path.
-func TestParserForwardPath(t *testing.T) {
-	for _, tc := range []struct{ raw, path, after string }{
-		{"<Postmaster>", "Postmaster", ""},
-		{"<postmaster>", "Postmaster", ""},
-		{"<POSTMASTER> NOTIFY=NEVER", "Postmaster", "NOTIFY=NEVER"},
-		{"<postmaster@example.org>", "postmaster@example.org", ""},
-		{"<user@example.org>", "user@example.org", ""},
-	} {
-		p := Parser{S: tc.raw}
-		path, err := p.ForwardPath()
-		require.NoError(t, err, tc.raw)
-		require.Equal(t, tc.path, path, tc.raw)
-		require.Equal(t, tc.after, p.S, tc.raw)
-	}
-
-	for _, raw := range []string{"<Postmasters>", "<Postmaster>x", "Postmaster", "<user>"} {
-		p := Parser{S: raw}
-		_, err := p.ForwardPath()
-		require.Error(t, err, raw)
-	}
-}
-
 func TestCmd(t *testing.T) {
 	valid := []struct {
 		line, cmd, arg string

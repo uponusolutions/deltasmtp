@@ -42,15 +42,15 @@ func TestBasic(t *testing.T) {
 	require.Error(t, c.ehlo(), "expected first EHLO to fail")
 	require.NoError(t, c.ehlo())
 
-	ok, args := c.Extension("aUtH")
+	args, ok := c.Extension("aUtH")
 	require.True(t, ok, "expected AUTH supported")
 	require.Equal(t, "LOGIN PLAIN", args)
-	ok, _ = c.Extension("DSN")
+	_, ok = c.Extension("DSN")
 	require.False(t, ok, "shouldn't support DSN")
 	require.True(t, c.SupportsAuth("PLAIN"))
 	size, ok := c.MaxMessageSize()
 	require.True(t, ok, "expected SIZE supported")
-	require.Equal(t, 35651584, size)
+	require.Equal(t, int64(35651584), size)
 
 	require.Error(t, c.Mail("user@gmail.com", nil), "MAIL should require authentication")
 
@@ -211,10 +211,10 @@ func TestClientHelloEhlo(t *testing.T) {
 	require.NoError(t, c.greet())
 	require.NoError(t, c.Hello())
 
-	ok, args := c.Extension("aUtH")
+	args, ok := c.Extension("aUtH")
 	require.True(t, ok, "expected AUTH supported")
 	require.Equal(t, "LOGIN PLAIN", args)
-	ok, _ = c.Extension("DSN")
+	_, ok = c.Extension("DSN")
 	require.False(t, ok, "shouldn't support DSN")
 	require.NoError(t, c.Quit())
 
@@ -236,7 +236,7 @@ func TestClientHelloHeloFallback(t *testing.T) {
 	require.NoError(t, c.greet())
 	require.NoError(t, c.Hello())
 
-	ok, _ := c.Extension("DSN")
+	_, ok := c.Extension("DSN")
 	require.False(t, ok, "shouldn't support DSN")
 	require.NoError(t, c.Quit())
 
@@ -276,7 +276,7 @@ func TestHello(t *testing.T) {
 			case 4:
 				err = c.Mail("test@example.com", nil)
 			case 5:
-				ok, _ := c.Extension("feature")
+				_, ok := c.Extension("feature")
 				assert.False(t, ok, "expected FEATURE not to be supported")
 			case 6:
 				err = c.Reset()
@@ -394,7 +394,7 @@ func TestClientEhloCaseInsensitive(t *testing.T) {
 	require.True(t, c.PipeliningActive())
 	size, ok := c.MaxMessageSize()
 	require.True(t, ok)
-	require.Equal(t, 100, size)
+	require.Equal(t, int64(100), size)
 	_ = c.Close()
 }
 
@@ -462,7 +462,7 @@ func TestClientDialResetsServerInfo(t *testing.T) {
 	require.NoError(t, c.Dial(context.Background(), addr))
 	require.Equal(t, addr, c.ServerAddress())
 	require.Equal(t, "fake", c.ServerName())
-	ok, _ := c.Extension("PIPELINING")
+	_, ok := c.Extension("PIPELINING")
 	require.True(t, ok)
 
 	// kept after disconnect
@@ -474,7 +474,7 @@ func TestClientDialResetsServerInfo(t *testing.T) {
 	require.Error(t, c.Dial(context.Background(), "127.0.0.1:0"))
 	require.Empty(t, c.ServerAddress())
 	require.Empty(t, c.ServerName())
-	ok, _ = c.Extension("PIPELINING")
+	_, ok = c.Extension("PIPELINING")
 	require.False(t, ok)
 
 	// the TCP dial succeeds, but the greeting is rejected
@@ -492,7 +492,7 @@ func TestClientDialResetsServerInfo(t *testing.T) {
 	require.ErrorContains(t, c.Dial(context.Background(), l.Addr().String()), "go away")
 	require.Equal(t, l.Addr().String(), c.ServerAddress())
 	require.Empty(t, c.ServerName())
-	ok, _ = c.Extension("PIPELINING")
+	_, ok = c.Extension("PIPELINING")
 	require.False(t, ok)
 }
 

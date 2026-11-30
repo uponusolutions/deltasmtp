@@ -70,14 +70,15 @@ type Session interface {
 	// any other error is logged and rejects it with 451 4.0.0.
 	Mail(ctx context.Context, from string, opts *deltasmtp.MailOptions) error
 
-	// Add recipient for currently processed message. to may be "Postmaster"
-	// without domain, which every server must accept for its postmaster
-	// (RFC 5321 section 4.1.1.3), any case is passed as "Postmaster".
+	// Add recipient for currently processed message. to is a mailbox in
+	// canonical form, never "<Postmaster>" without domain.
 	// A *deltasmtp.StatusError with a negative reply rejects RCPT with that reply,
 	// any other error is logged and rejects it with 451 4.0.0.
 	Rcpt(ctx context.Context, to string, opts *deltasmtp.RcptOptions) error
 
 	// Set currently processed message contents and send it.
+	// env is the envelope of the transaction, owned by the server: it is only
+	// valid until Data returns, copy what is needed later.
 	// r returns the message, the server discards what isn't read (e.g. after a
 	// rejection), so reading it to the end isn't required. The reader is only
 	// valid until Data returns.
@@ -91,7 +92,26 @@ type Session interface {
 	// reply, any other error closes the connection. With BDAT the reader returns
 	// deltasmtp.ErrBDATReset or deltasmtp.ErrBDATQuit if the client sends RSET or
 	// QUIT instead of the next chunk, the session should return it.
-	Data(ctx context.Context, r func() io.Reader) (queueid string, err error)
+	Data(ctx context.Context, env *Envelope, r func() io.Reader) (queueid string, err error)
+}
+
+// Envelope is the envelope of a mail transaction, passed to Session.Data.
+type Envelope struct {
+	// From is the sender accepted by Session.Mail, empty for the null
+	// reverse-path "<>".
+	From string
+	// MailOptions are the parameters of MAIL, the ones passed to Session.Mail.
+	MailOptions *deltasmtp.MailOptions
+	// Rcpts are the recipients accepted by Session.Rcpt, in order.
+	Rcpts []Recipient
+}
+
+// Recipient is a recipient accepted by Session.Rcpt.
+type Recipient struct {
+	// To is the mailbox in canonical form.
+	To string
+	// Options are the parameters of RCPT, the ones passed to Session.Rcpt.
+	Options *deltasmtp.RcptOptions
 }
 
 // LoggerSession is a Session with its own logger.
@@ -104,11 +124,12 @@ type LoggerSession interface {
 // Without it, every VRFY is answered with 252 2.5.0 (deltasmtp.VRFY).
 type VerifySession interface {
 	// Verify checks the validity of an email address on the server.
+	// addr is a mailbox in canonical form, never a user name.
 	// A returned status is sent as the positive reply, e.g. 250 (address exists),
 	// 251 (forwarded) or 252 (accepted, not verified), nil sends 252 2.5.0. To
 	// reject the address return a *deltasmtp.StatusError with a negative reply as
-	// error, it is sent as reply. A negative status returned without an error is
-	// a rejection as well. Any other error closes the connection.
+	// error, it is sent as reply. Any other error, or a negative status without
+	// an error, closes the connection.
 	Verify(ctx context.Context, addr string, opts *deltasmtp.VrfyOptions) (*deltasmtp.Status, error)
 }
 
@@ -130,11 +151,10 @@ type AuthSession interface {
 // STARTTLSSession is a Session choosing the TLS config of STARTTLS.
 // Without it, the TLS config of the server is used.
 type STARTTLSSession interface {
-	// STARTTLS returns a valid *tls.Config.
-	// Is called with the default tls config and the returned tls config is used in the tls upgrade.
+	// STARTTLS returns the TLS config of the upgrade. config is the one of the
+	// server, it is shared: return config.Clone() to change it.
 	// An error rejects STARTTLS and the session goes on without TLS: a negative
 	// *deltasmtp.StatusError with that reply, any other error, like a nil
 	// tls.Config, with 451.
-	// The *tls.Config received must not be changed.
-	STARTTLS(ctx context.Context, tls *tls.Config) (*tls.Config, error)
+	STARTTLS(ctx context.Context, config *tls.Config) (*tls.Config, error)
 }

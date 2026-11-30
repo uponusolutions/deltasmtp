@@ -33,7 +33,7 @@ func (s *resetSession) Mail(ctx context.Context, _ string, _ *deltasmtp.MailOpti
 
 func (s *resetSession) Close(ctx context.Context, _ error) { s.closeCtx <- ctx }
 
-func (*resetSession) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (*resetSession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, err := io.Copy(io.Discard, r())
 	return "", err
 }

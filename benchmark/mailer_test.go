@@ -55,7 +55,7 @@ func (session) Rcpt(_ context.Context, _ string, _ *deltasmtp.RcptOptions) error
 }
 
 // Data reads the whole message, the server still decodes every byte.
-func (session) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (session) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, err := io.Copy(io.Discard, r())
 	return "", err
 }

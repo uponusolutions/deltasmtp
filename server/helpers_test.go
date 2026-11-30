@@ -78,15 +78,13 @@ type backend struct {
 	closeErrors chan error
 }
 
-func (be *backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
-	return ctx, &session{backend: be, anonymous: true}, nil
+func (be *backend) NewSession(ctx context.Context, c *server.Conn) (context.Context, server.Session, error) {
+	return ctx, &session{backend: be, conn: c}, nil
 }
 
 type session struct {
-	backend   *backend
-	anonymous bool
-
-	msg *message
+	backend *backend
+	conn    *server.Conn
 }
 
 func (s *session) AuthMechanisms(_ context.Context) []string {
@@ -107,13 +105,11 @@ func (s *session) Auth(_ context.Context, _ string) (sasl.Server, error) {
 		if username != "username" || password != "password" {
 			return errors.New("Invalid username or password")
 		}
-		s.anonymous = false
 		return nil
 	}), nil
 }
 
 func (s *session) Reset(ctx context.Context, _ bool) (context.Context, error) {
-	s.msg = &message{}
 	return ctx, s.backend.resetErr
 }
 
@@ -130,27 +126,22 @@ func (s *session) Verify(_ context.Context, _ string, _ *deltasmtp.VrfyOptions) 
 	return s.backend.verifyStatus, s.backend.verifyErr
 }
 
-func (s *session) Mail(ctx context.Context, from string, opts *deltasmtp.MailOptions) error {
+func (s *session) Mail(context.Context, string, *deltasmtp.MailOptions) error {
 	if s.backend.userErr != nil {
 		return s.backend.userErr
 	}
 	if s.backend.panicOnMail {
 		panic("Everything is on fire!")
 	}
-	_, _ = s.Reset(ctx, false)
-	s.msg.From = from
-	s.msg.Opts = opts
 	return nil
 }
 
-func (s *session) Rcpt(_ context.Context, to string, opts *deltasmtp.RcptOptions) error {
+func (s *session) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error {
 	time.Sleep(s.backend.rcptDelay)
-	s.msg.To = append(s.msg.To, to)
-	s.msg.RcptOpts = append(s.msg.RcptOpts, opts)
 	return nil
 }
 
-func (s *session) Data(_ context.Context, r func() io.Reader) (string, error) {
+func (s *session) Data(_ context.Context, env *server.Envelope, r func() io.Reader) (string, error) {
 	if len(s.backend.dataErrQueue) > 0 {
 		err := s.backend.dataErrQueue[0]
 		s.backend.dataErrQueue = s.backend.dataErrQueue[1:]
@@ -182,11 +173,15 @@ func (s *session) Data(_ context.Context, r func() io.Reader) (string, error) {
 		}
 		return "", err
 	}
-	s.msg.Data = b
-	if s.anonymous {
-		s.backend.anonmsgs = append(s.backend.anonmsgs, s.msg)
+	msg := &message{From: env.From, Opts: env.MailOptions, Data: b}
+	for _, rcpt := range env.Rcpts { // env is only valid during Data
+		msg.To = append(msg.To, rcpt.To)
+		msg.RcptOpts = append(msg.RcptOpts, rcpt.Options)
+	}
+	if !s.conn.Authenticated() {
+		s.backend.anonmsgs = append(s.backend.anonmsgs, msg)
 	} else {
-		s.backend.messages = append(s.backend.messages, s.msg)
+		s.backend.messages = append(s.backend.messages, msg)
 	}
 	if s.backend.dataErrors != nil {
 		s.backend.dataErrors <- nil

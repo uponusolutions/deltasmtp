@@ -17,8 +17,11 @@ func fakeStartTLSServer(h tester.FakeHandler) *tester.FakeServer {
 	}
 }
 
+// The default is mandatory STARTTLS, also as the zero value of Security.
 func TestSecurity_Default(t *testing.T) {
 	require.Equal(t, SecurityStartTLS, DefaultConfig().extra.security)
+	var zero Security
+	require.Equal(t, SecurityStartTLS, zero)
 }
 
 // H1: with mandatory STARTTLS (the default), a rejected STARTTLS must not leave a plaintext
