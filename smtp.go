@@ -1,4 +1,5 @@
-// Package deltasmtp contains shared code between client and server implementations e.g. Status
+// Package deltasmtp contains the types shared by the client and server packages,
+// e.g. Status, the command options and the replies.
 package deltasmtp
 
 import "time"
@@ -7,21 +8,21 @@ import "time"
 type BodyType string
 
 const (
-	// Body7Bit means the body type is 7BIT
+	// Body7Bit is BODY=7BIT (RFC 6152).
 	Body7Bit BodyType = "7BIT"
-	// Body8BitMIME means the body type is 8BITMIME
+	// Body8BitMIME is BODY=8BITMIME (RFC 6152).
 	Body8BitMIME BodyType = "8BITMIME"
-	// BodyBinaryMIME means the body type is BINARYMIME
+	// BodyBinaryMIME is BODY=BINARYMIME (RFC 3030).
 	BodyBinaryMIME BodyType = "BINARYMIME"
 )
 
-// DSNReturn describes the DSN return.
+// DSNReturn is the value of the DSN RET parameter (RFC 3461).
 type DSNReturn string
 
 const (
-	// DSNReturnFull means DNS return is full.
+	// DSNReturnFull requests the full message in a DSN.
 	DSNReturnFull DSNReturn = "FULL"
-	// DSNReturnHeaders means DNS return is hdrs.
+	// DSNReturnHeaders requests only the message headers in a DSN.
 	DSNReturnHeaders DSNReturn = "HDRS"
 )
 
@@ -53,7 +54,8 @@ type MailOptions struct {
 	// Envelope identifier set by the client.
 	EnvelopeID string
 
-	// Accepted Domain from Exchange Online, e.g. from OutgoingConnector
+	// Value of the XOORG= argument (Exchange Online), the accepted domain of
+	// the sending organization, or nil if unset.
 	XOORG *string
 
 	// The authorization identity asserted by the message sender in decoded
@@ -81,58 +83,61 @@ type VrfyOptions struct {
 	SMTPUTF8 bool
 }
 
-// DSNNotify describes the DSN notify.
+// DSNNotify is a value of the DSN NOTIFY parameter (RFC 3461).
 type DSNNotify string
 
 const (
-	// DSNNotifyNever sets the DSN notify to never.
+	// DSNNotifyNever requests no DSN, it can't be combined with other values.
 	DSNNotifyNever DSNNotify = "NEVER"
-	// DSNNotifyDelayed sets the DSN notify to delay.
+	// DSNNotifyDelayed requests a DSN if the delivery is delayed.
 	DSNNotifyDelayed DSNNotify = "DELAY"
-	// DSNNotifyFailure sets the DSN notify to failure.
+	// DSNNotifyFailure requests a DSN if the delivery failed.
 	DSNNotifyFailure DSNNotify = "FAILURE"
-	// DSNNotifySuccess sets the DSN notify to succes.
+	// DSNNotifySuccess requests a DSN if the delivery succeeded.
 	DSNNotifySuccess DSNNotify = "SUCCESS"
 )
 
-// DSNAddressType describes the DSN address type.
+// DSNAddressType is the address type of the DSN ORCPT parameter (RFC 3461, RFC 6533).
 type DSNAddressType string
 
 const (
-	// DSNAddressTypeRFC822 means that the DSN address type is RFC822.
+	// DSNAddressTypeRFC822 is an ASCII address.
 	DSNAddressTypeRFC822 DSNAddressType = "RFC822"
-	// DSNAddressTypeUTF8 means that the DSN address type is UTF-8.
+	// DSNAddressTypeUTF8 is an address that may contain UTF-8 (RFC 6533).
 	DSNAddressTypeUTF8 DSNAddressType = "UTF-8"
 )
 
-// DeliverByMode sets the he deliver mode (RFC2852)
+// DeliverByMode is the by-mode of the DELIVERBY BY parameter (RFC 2852).
 type DeliverByMode string
 
 const (
-	// DeliverByNotify set the deliver mode to N
+	// DeliverByNotify (N) asks for a DSN if the message isn't delivered in time.
 	DeliverByNotify DeliverByMode = "N"
-	// DeliverByReturn set the deliver mode to R
+	// DeliverByReturn (R) asks to return the message if it isn't delivered in time.
 	DeliverByReturn DeliverByMode = "R"
 )
 
-// DeliverByOptions defines the deliver by options
+// DeliverByOptions is the value of the DELIVERBY BY parameter (RFC 2852).
 type DeliverByOptions struct {
+	// Seconds until the message has to be delivered. With DeliverByReturn
+	// from 1 to 999999999, with DeliverByNotify from -999999999 to 999999999.
 	Seconds int
 	Mode    DeliverByMode
-	Trace   bool
+	// Trace requests a DSN for every relay (the T suffix).
+	Trace bool
 }
 
-// PriorityProfile sets the priority profile (RFC6710)
+// PriorityProfile is the priority profile advertised with MT-PRIORITY (RFC 6710).
 type PriorityProfile string
 
 const (
-	// PriorityUnspecified set the priority profile to none
+	// PriorityUnspecified advertises no profile.
 	PriorityUnspecified PriorityProfile = ""
-	// PriorityMIXER set the priority profile to MIXER
+	// PriorityMIXER is the MIXER profile.
 	PriorityMIXER PriorityProfile = "MIXER"
-	// PrioritySTANAG4406 set the priority profile to STANAG4406
+	// PrioritySTANAG4406 is the STANAG4406 profile.
 	PrioritySTANAG4406 PriorityProfile = "STANAG4406"
-	// PriorityNSEP set the priority profile to NSEP
+	// PriorityNSEP is the NSEP profile.
 	PriorityNSEP PriorityProfile = "NSEP"
 )
 
@@ -142,7 +147,8 @@ type RcptOptions struct {
 	// DELAY, FAILURE, SUCCESS.
 	Notify []DSNNotify
 
-	// Original recipient set by client.
+	// Value of the ORCPT= argument, the original recipient and its type, or
+	// empty if unset.
 	OriginalRecipientType DSNAddressType
 	OriginalRecipient     string
 

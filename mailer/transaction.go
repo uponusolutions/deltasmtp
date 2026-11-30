@@ -6,7 +6,6 @@ import (
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
-	"github.com/uponusolutions/deltasmtp/resolve"
 )
 
 // transaction sends a mail to the first of rcpts: MAIL, RCPT and DATA, pipelined if possible.
@@ -14,7 +13,7 @@ type transaction struct {
 	c        *Mailer
 	rcpts    []string // cut to the recipients sent, once prepared
 	accepted []string
-	failures []resolve.Failure
+	failures deltasmtp.Failures
 	deferred []int // indexes of rcpts rejected for too many recipients, sent in the next transaction
 
 	// Pending responses with pipelining: MAIL and the RCPTs from rcpts[next] on.
@@ -129,7 +128,7 @@ func (t *transaction) prepare(from string, mailOptions *deltasmtp.MailOptions, r
 		}
 	}
 	if err == nil && len(t.deferred) > 0 {
-		c.cfg.maxRecipients = len(t.accepted)
+		c.learnedRcpts = len(t.accepted)
 	}
 	return w, err
 }
@@ -172,7 +171,7 @@ func (t *transaction) rcptResult(i int, err error) error {
 	case len(t.accepted) > 0 && tooManyRcpts(err): // the next transaction makes progress
 		t.deferred = append(t.deferred, i)
 	default:
-		t.failures = append(t.failures, resolve.Failure{Rcpts: []string{t.rcpts[i]}, Error: err})
+		t.failures = append(t.failures, deltasmtp.Failure{Rcpts: []string{t.rcpts[i]}, Error: err})
 	}
 	return nil
 }
@@ -201,7 +200,7 @@ func tooManyRcpts(err error) bool {
 		return false
 	}
 	x53 := st.EnhancedCode[1] == 5 && st.EnhancedCode[2] == 3
-	return st.Code == 452 && (x53 || st.EnhancedCode == deltasmtp.NoEnhancedCode) || st.Code == 552 && x53
+	return st.Code == 452 && (x53 || st.EnhancedCode == (deltasmtp.EnhancedCode{})) || st.Code == 552 && x53
 }
 
 // clearResponses reads the pending responses after err, if still connected.

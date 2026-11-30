@@ -240,3 +240,31 @@ func TestDotReaderLimitSticky(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.HasSuffix(string(rest), "\n.\r\nNOOP\r\n"), "got %q", rest)
 }
+
+// A zero-length read is valid (io.Reader) and must not panic, even after a
+// short read left the reader in the middle of a CRLF.
+func TestDotReaderEmptyRead(t *testing.T) {
+	r := smtpreader.NewDot(bufio.NewReader(strings.NewReader("ab\r\n..cd\r\n.\r\n")), 0)
+
+	n, err := r.Read(nil)
+	require.NoError(t, err)
+	require.Zero(t, n)
+
+	b := make([]byte, 2)
+	n, err = r.Read(b)
+	require.NoError(t, err)
+	require.Equal(t, "ab", string(b[:n]))
+
+	// Read only the \r of the CRLF before a dot, the \n is pending (stateCR).
+	n, err = r.Read(b[:1])
+	require.NoError(t, err)
+	require.Equal(t, "\r", string(b[:n]))
+
+	n, err = r.Read([]byte{})
+	require.NoError(t, err)
+	require.Zero(t, n)
+
+	rest, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, "\n.cd\r\n", string(rest))
+}

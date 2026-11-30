@@ -204,10 +204,10 @@ func TestTooManyRcpts(t *testing.T) {
 		want bool
 	}{
 		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err(), true},
-		{deltasmtp.NewStatus(452, deltasmtp.NoEnhancedCode, "Too many recipients").Err(), true},
+		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{}, "Too many recipients").Err(), true},
 		{deltasmtp.NewStatus(552, deltasmtp.EnhancedCode{5, 5, 3}, "Too many recipients").Err(), true},
 		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 2, 2}, "Mailbox full").Err(), false},
-		{deltasmtp.NewStatus(552, deltasmtp.NoEnhancedCode, "Too much mail data").Err(), false},
+		{deltasmtp.NewStatus(552, deltasmtp.EnhancedCode{}, "Too much mail data").Err(), false},
 		{deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "Unknown user").Err(), false},
 		{client.ErrRefused, false},
 	} {
@@ -337,7 +337,7 @@ func TestMaxTransactionsRejected(t *testing.T) {
 // startServer starts a test server with be and returns its address.
 func startServer(t *testing.T, be *testserver.Backend, opts ...server.Option) string {
 	t.Helper()
-	srv := testserver.Standard(append([]server.Option{serverTLS, server.WithBackend(be)}, opts...)...)
+	srv := testserver.Standard(append([]server.Option{serverBase, server.WithBackend(be)}, opts...)...)
 	l, err := srv.Listen()
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(context.Background(), l) }()

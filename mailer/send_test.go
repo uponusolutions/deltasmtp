@@ -109,7 +109,7 @@ func TestSendMessageTypes(t *testing.T) {
 					size.Store(opts.Size)
 					return nil
 				}
-				srv := testserver.Standard(serverTLS, server.WithBackend(be), server.WithEnableCHUNKING(chunking))
+				srv := testserver.Standard(serverBase, server.WithBackend(be), server.WithEnableCHUNKING(chunking))
 				l, err := srv.Listen()
 				require.NoError(t, err)
 				go func() { _ = srv.Serve(context.Background(), l) }()
@@ -163,11 +163,13 @@ func TestSendOpenError(t *testing.T) {
 // fails instead of leaving the Mailer unconnected without an error.
 func TestConnectNoServerAddress(t *testing.T) {
 	m := New()
-	require.ErrorIs(t, m.Connect(t.Context()), errNoServerAddress)
+	require.ErrorIs(t, m.Connect(t.Context()), ErrNoServerAddress)
 	assert.False(t, m.Connected())
 
-	_, err := m.Send(t.Context(), "alice@example.org", []string{"bob@example.org"}, "Subject: a\r\n\r\n")
-	require.ErrorIs(t, err, errNoServerAddress)
+	res, err := m.Send(t.Context(), "alice@example.org", []string{"bob@example.org"}, "Subject: a\r\n\r\n")
+	require.ErrorIs(t, err, ErrNoServerAddress)
+	require.Len(t, res.Failures, 1)
+	assert.True(t, res.Failures[0].Permanent(), "a configuration error isn't retried")
 }
 
 // TestConnectNegativeServerAddressIndex checks that a negative index counts from

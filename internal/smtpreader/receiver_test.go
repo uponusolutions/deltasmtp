@@ -37,21 +37,26 @@ var parseFirstCodeLineTests = []struct {
 	wantMsg         string
 	wantErrContains string
 }{
-	{"123 test", 123, false, deltasmtp.NoEnhancedCode, "test", ""},
-	{"123-test", 123, true, deltasmtp.NoEnhancedCode, "test", ""},
-	{"123-1.2 test", 123, true, deltasmtp.NoEnhancedCode, "1.2 test", ""},
+	{"123 test", 123, false, deltasmtp.EnhancedCode{}, "test", ""},
+	{"123-test", 123, true, deltasmtp.EnhancedCode{}, "test", ""},
+	{"123-1.2 test", 123, true, deltasmtp.EnhancedCode{}, "1.2 test", ""},
 	// RFC 2034: the class must match the reply code and be 2, 4 or 5
-	{"123-1.2.3 test", 123, true, deltasmtp.NoEnhancedCode, "1.2.3 test", ""},
+	{"123-1.2.3 test", 123, true, deltasmtp.EnhancedCode{}, "1.2.3 test", ""},
 	{"523-5.2.3 test", 523, true, deltasmtp.EnhancedCode{5, 2, 3}, "test", ""},
 	// RFC 3463: subject and detail have up to 3 digits
 	{"550-5.7.26 test", 550, true, deltasmtp.EnhancedCode{5, 7, 26}, "test", ""},
 	{"451 4.123.999 test", 451, false, deltasmtp.EnhancedCode{4, 123, 999}, "test", ""},
-	{"550 4.7.1 class mismatch", 550, false, deltasmtp.NoEnhancedCode, "4.7.1 class mismatch", ""},
-	{"550 5.1234.1 too many digits", 550, false, deltasmtp.NoEnhancedCode, "5.1234.1 too many digits", ""},
-	{"550 5.07.1 leading zero", 550, false, deltasmtp.NoEnhancedCode, "5.07.1 leading zero", ""},
-	{"550 5.+7.1 sign", 550, false, deltasmtp.NoEnhancedCode, "5.+7.1 sign", ""},
-	{"550 55.7.1 class with two digits", 550, false, deltasmtp.NoEnhancedCode, "55.7.1 class with two digits", ""},
-	{"323-1.2.3 test", 323, true, deltasmtp.NoEnhancedCode, "1.2.3 test", ""},
+	{"550 4.7.1 class mismatch", 550, false, deltasmtp.EnhancedCode{}, "4.7.1 class mismatch", ""},
+	{"550 5.1234.1 too many digits", 550, false, deltasmtp.EnhancedCode{}, "5.1234.1 too many digits", ""},
+	{"550 5.07.1 leading zero", 550, false, deltasmtp.EnhancedCode{}, "5.07.1 leading zero", ""},
+	{"550 5.+7.1 sign", 550, false, deltasmtp.EnhancedCode{}, "5.+7.1 sign", ""},
+	{"550 55.7.1 class with two digits", 550, false, deltasmtp.EnhancedCode{}, "55.7.1 class with two digits", ""},
+	{"323-1.2.3 test", 323, true, deltasmtp.EnhancedCode{}, "1.2.3 test", ""},
+	// no text after the enhanced code
+	{"250 2.0.0", 250, false, deltasmtp.EnhancedCode{2, 0, 0}, "", ""},
+	// RFC 5321 section 4.2: only the code, the text is optional
+	{"250", 250, false, deltasmtp.EnhancedCode{}, "", ""},
+	{"250-2.0.0", 250, true, deltasmtp.EnhancedCode{2, 0, 0}, "", ""},
 }
 
 func TestParseFirstCodeLine(t *testing.T) {
@@ -85,6 +90,15 @@ var parseExtraCodeLineTests = []struct {
 	{"550-5.7.26 test", "550", "5.7.26", true, "test", ""},
 	// RFC 2034: the same enhanced code on every line
 	{"550 5.7.2 test", "550", "5.7.26", false, "", "invalid response"},
+	{"550 5.7.2", "550", "5.7.26", false, "", "invalid response"},
+	{"550 5.7.26X", "550", "5.7.2", false, "", "invalid response"},
+	// no text, the space after the enhanced code may be missing
+	{"250 2.0.0", "250", "2.0.0", false, "", ""},
+	{"250-2.0.0", "250", "2.0.0", true, "", ""},
+	{"250 2.0.0 ", "250", "2.0.0", false, "", ""},
+	{"250", "250", "", false, "", ""},
+	{"250", "250", "2.0.0", false, "", ""},
+	{"251", "250", "", false, "", "invalid response"},
 }
 
 func TestParseExtraCodeLine(t *testing.T) {
@@ -111,6 +125,8 @@ var readResponseTests = []struct {
 	{"230 Anonymous access granted, restrictions apply\n", 230, "Anonymous access granted, restrictions apply"},
 	{"400-A\n400-B\n400 C", 400, "A\nB\nC"},
 	{"400-A\r\n400-B\r\n400 C\r\n", 400, "A\nB\nC"},
+	// a server trimming the trailing space of a line without text
+	{"250-2.0.0 first\r\n250 2.0.0\r\n", 250, "first\n"},
 }
 
 // See https://www.ietf.org/rfc/rfc959.txt page 36.
@@ -219,12 +235,12 @@ func TestReceiverResetClearsLineLengthExceeded(t *testing.T) {
 }
 
 func TestParseCode(t *testing.T) {
-	for line, want := range map[string]int{"250 OK": 250, "999-": 999, "100 ": 100} {
+	for line, want := range map[string]int{"250 OK": 250, "999-": 999, "100 ": 100, "250": 250} {
 		code, ok := parseCode(line)
 		require.True(t, ok, line)
 		require.Equal(t, want, code, line)
 	}
-	for _, line := range []string{"250", "099 x", "+12 x", "-12 x", "2a0 x", " 25 x", ""} {
+	for _, line := range []string{"25", "099 x", "+12 x", "-12 x", "2a0 x", " 25 x", ""} {
 		_, ok := parseCode(line)
 		require.False(t, ok, line)
 	}

@@ -29,7 +29,8 @@ report, err := mailer.Send(ctx, "alice@example.com",
 ```
 
 That is all: no connection handling, no MX lookups, no loop over servers. Try
-it without network access, against a server running in memory:
+it without network access, against a local server on 127.0.0.1 that keeps the
+mails in memory:
 
 ```sh
 go run ./examples/local
@@ -41,6 +42,12 @@ or for real, directly to the MX servers of the recipients or through a relay:
 go run ./examples/send -from alice@example.com bob@example.org
 go run ./examples/send -from alice@example.com -relay smtp.example.com:587 \
     -user alice -pass secret bob@example.org
+```
+
+and receive mail with a small server that stores every message as a file:
+
+```sh
+go run ./examples/server -domain example.org -dir /tmp/mail
 ```
 
 ## Benchmarks
@@ -59,24 +66,29 @@ CI runs the benchmarks on every push to `main` and tracks them over time:
 
 | Package | Description |
 | --- | --- |
-| [`smtp`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp) | Shared definitions: `Status`, `MailOptions`, `RcptOptions`, `VrfyOptions` |
+| [`deltasmtp`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp) | Shared definitions: `Status`, `StatusError`, `Failure`, `MailOptions`, `RcptOptions`, `VrfyOptions` |
 | [`mailer`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/mailer) | High-level client: connection reuse, security, auth, sending to many servers |
 | [`client`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/client) | Low-level client, one method per SMTP command |
 | [`server`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/server) | SMTP server built around a `Backend`/`Session` pair |
 | [`resolve`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/resolve) | MX lookup that groups recipients by target server |
-| [`tester`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/tester) | Test utilities: fake connections, certificates, in-memory server |
+| [`tester`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/tester) | Test utilities: fake connections, certificates, local test server |
 | [`multireader`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/multireader) | Concatenated message readers that keep `Len` (announced with SIZE) |
 | [`sender`](https://pkg.go.dev/github.com/uponusolutions/deltasmtp/sender) | BATV/SRS sender parsing |
 
 Runnable [examples](https://github.com/uponusolutions/deltasmtp/tree/main/examples):
 [`send`](examples/send/main.go) delivers a mail via MX or a relay,
-[`local`](examples/local/main.go) sends to an in-memory server.
+[`local`](examples/local/main.go) sends to a local test server,
+[`server`](examples/server/main.go) receives mail for a domain and stores it,
+with STARTTLS and graceful shutdown. Each package also has short godoc examples.
 
 ## Sending mail
 
 `mailer.Send` resolves the MX records for every recipient, groups them by target
-server and sends one transaction per server. The message is a `string` or a
-`[]byte` and is sent to every server.
+server and sends to every server on its own connection, in as many transactions
+as its recipient limit requires. The message is a `string`, a `[]byte`, or a
+function returning a reader (see below) and is sent in every transaction. Its
+lines end with `\r\n`: with DATA a stray `\r` or `\n` is replaced with a space,
+like Postfix does against SMTP smuggling.
 
 ```go
 report, err := mailer.Send(
@@ -86,11 +98,12 @@ report, err := mailer.Send(
     eml,
 )
 if err != nil {
-    return err
+    // only failed MX lookups, the other recipients were sent anyway
+    log.Printf("mx lookup: %v", err)
 }
 
 for _, f := range report.Failures {
-    fmt.Printf("failed for %v: %v\n", f.Rcpts, f.Error)
+    fmt.Printf("failed for %v (retry: %v): %v\n", f.Rcpts, f.Temporary(), f.Error)
 }
 for _, r := range report.Responses {
     fmt.Printf("accepted for %v: %d %s\n", r.Rcpts, r.Status.Code, r.Status.Text())
@@ -99,8 +112,38 @@ for _, r := range report.Responses {
 
 Rejected recipients end up in `Failures` instead of aborting the whole send, so a
 partial delivery is still reported as a success for the recipients that were
-accepted. Recipients without an MX record are failures as well, `err` is only
-set if the MX lookup failed temporarily, e.g. the DNS server didn't respond.
+accepted. A `deltasmtp.Failure` is the same for every failure: a rejection
+(`*deltasmtp.StatusError`), a domain without mail server
+(`resolve.ErrNoMailServer`), a connection error, and so on. `Temporary` reports
+whether a retry may succeed (4xx, connection errors, a done context),
+`Permanent` whether it can't (5xx, no mail server, a refusal of the client), and
+`report.Err()` joins all failures into one error.
+
+A domain without MX records is delivered to directly if it has a public address
+(implicit MX, RFC 5321 section 5.1), not if it is an address literal or has a
+loopback or private address. Recipients of a domain without either, or with a
+null MX (RFC 7505), are failures as well. `err` is only set if a DNS lookup
+failed temporarily, e.g. the DNS server didn't respond: the recipients of that
+domain are temporary failures, the others are sent nevertheless. `mailer.WithDNS` sets
+the DNS used for the lookups, e.g. a `*net.Resolver` with its own server.
+
+MX records themselves aren't checked, a domain can point them at any host. When
+sending to addresses you don't control, refuse internal networks when
+connecting, the only check that sees the address actually dialed:
+
+```go
+refuseInternal := mailer.WithBasic(client.WithDialControl(
+    func(_, address string, _ syscall.RawConn) error {
+        host, _, _ := net.SplitHostPort(address)
+        ip, err := netip.ParseAddr(host)
+        if ip = ip.Unmap(); err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+            return fmt.Errorf("refusing to connect to %s", address)
+        }
+        return nil
+    },
+))
+report, err := mailer.Send(ctx, from, rcpts, eml, refuseInternal)
+```
 
 For a message that shouldn't be held in memory, pass a function that opens it.
 It is called once per transaction, the reader is closed after it and an error
@@ -196,24 +239,29 @@ if err := s.ListenAndServe(ctx); err != nil {
 }
 ```
 
-Errors returned from session methods are sent to the client. Return a
-`*deltasmtp.StatusError` with a negative (4xx or 5xx) reply to control the reply
-code, enhanced code and (multi-line) text, e.g.
+Return a `*deltasmtp.StatusError` with a negative (4xx or 5xx) reply from a
+session method to reject the command with that reply code, enhanced code and
+(multi-line) text, e.g.
 `deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user").Err()`;
-any other error becomes a generic failure and is logged through the session
-logger. A session may implement the optional `server.LoggerSession`,
+the session goes on. Any other error from `Mail`, `Rcpt` or `Auth` is logged
+through the session logger and answered with a generic temporary failure (e.g.
+451 4.0.0 for MAIL), from `Data`, `Verify` or `Reset` it ends the session with
+421. A session may implement the optional `server.LoggerSession`,
 `server.VerifySession`, `server.AuthSession` and `server.STARTTLSSession`;
 without them the server's logger is used, VRFY is answered with 252, no AUTH
 mechanism is offered and STARTTLS uses the server's TLS config.
 `VerifySession.Verify` returns a positive `*deltasmtp.Status` to answer VRFY,
 `nil` answers 252.
 
-`server.WithEnforceSecureConnection` rejects everything except NOOP, EHLO,
-STARTTLS and QUIT until the connection is encrypted, and
-`server.WithEnforceAuthentication` does the same until authentication succeeded.
+`server.WithEnforceSecureConnection` rejects everything except EHLO, HELO, NOOP,
+VRFY, STARTTLS and QUIT until the connection is encrypted (see the option for
+the details on RSET and BDAT), and
+`server.WithEnforceAuthentication` rejects MAIL until authentication succeeded.
 
 Every address in MAIL FROM, RCPT TO and VRFY is checked by an address
-validator before it reaches the session; a rejected address gets 553 5.1.7
+validator before it reaches the session, except the null sender `<>` and the
+reserved recipient `<Postmaster>` without domain, which every server must accept
+(RFC 5321) and which reaches `Session.Rcpt` as `Postmaster`; a rejected address gets 553 5.1.7
 (MAIL) or 553 5.1.3 (RCPT and VRFY). The default, `server.UTF8Clean`, rejects
 addresses with characters that make them look different from what they are,
 which RFC 6531 otherwise allows: bidirectional formatting characters, line and
@@ -282,7 +330,9 @@ The API is not compatible with upstream. The notable changes:
   it possible to skip reading the body and to report an identifier back to the
   client.
 - **Structured errors and logging.** Replies are `*deltasmtp.Status` values with
-  multi-line support, returned as `*deltasmtp.StatusError` when they reject, and each session can provide its own `*slog.Logger`.
+  multi-line support. Rejections are `*deltasmtp.StatusError`: returned by a
+  session to reject a command, and by the client for every unexpected reply.
+  Each session can provide its own `*slog.Logger`.
 - **More extensions.** Client CHUNKING/BDAT and XOORG are supported in addition to what upstream offers.
 - **Pipelining on both sides**, enabled by default in the client.
 - **The mailer**, which resolves MX records, sends to several servers per call
@@ -307,7 +357,7 @@ a server implementation and a number of client improvements.
 make test    # go test ./...
 make race    # tests with -race
 make cover   # coverage profile and HTML report
-make lint    # golangci-lint
+make lint    # golangci-lint and gopls check
 make bench   # benchmarks in benchmark/, BENCH=... TIME=... to narrow them down
 make bench-compare # comparison with go-smtp (separate module in benchmark/compare)
 make stats   # benchstat over .bench/*.txt

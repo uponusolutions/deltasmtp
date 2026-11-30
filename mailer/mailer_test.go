@@ -8,17 +8,14 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/resolve"
 	"github.com/uponusolutions/deltasmtp/server"
 	"github.com/uponusolutions/deltasmtp/tester"
 	"github.com/uponusolutions/deltasmtp/tester/testserver"
@@ -34,7 +31,7 @@ var backend = testserver.Backend{
 	Mails: sync.Map{},
 	Rcpt: func(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
 		if strings.HasPrefix(to, "notfound") {
-			return deltasmtp.NewStatus(550, deltasmtp.NoEnhancedCode, "not found "+to).Err()
+			return deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{}, "not found "+to).Err()
 		}
 		return nil
 	},
@@ -63,17 +60,22 @@ func withTestServer(addrs ...string) Option {
 	}
 }
 
-var serverTLS = server.WithTLSConfig(&tls.Config{Certificates: []tls.Certificate{testCert}})
+// serverBase is the base option of every test server: TLS with the test
+// certificate and no logging (every closed connection would be logged).
+var serverBase server.Option = func(s *server.Server) {
+	server.WithTLSConfig(&tls.Config{Certificates: []tls.Certificate{testCert}})(s)
+	server.WithLogger(slog.New(slog.DiscardHandler))(s)
+}
 
 var s = []*server.Server{
 	testserver.Standard(
-		serverTLS,
+		serverBase,
 		server.WithBackend(&backend),
 		server.WithEnableCHUNKING(false),
 		server.WithMaxRecipients(1000),
 	),
 	testserver.Standard(
-		serverTLS,
+		serverBase,
 		server.WithBackend(&backend),
 		server.WithWriterSize(1),
 		server.WithReaderSize(1),
@@ -81,7 +83,7 @@ var s = []*server.Server{
 		server.WithMaxRecipients(1000),
 	),
 	testserver.Standard(
-		serverTLS,
+		serverBase,
 		server.WithBackend(&backend),
 		server.WithEnableCHUNKING(true),
 		server.WithMaxRecipients(0),
@@ -344,261 +346,6 @@ func TestClient_SendMailRcptMaxSplitsTransactions(t *testing.T) {
 	}
 }
 
-func TestClient_SendMailDirectFailPipelining(t *testing.T) {
-	data := []byte("Hello World!")
-	from := "alice@internal.com"
-	recipients := []string{"Bob@external.com", "notfound@external.com", "mal@external.com"}
-
-	_, err := Send(
-		context.Background(),
-		from,
-		recipients,
-		data,
-		withTestServer(addr[0]),
-		WithBasic(client.WithEnablePIPELINING(true)),
-	)
-	require.NoError(t, err)
-
-	// Lookup email.
-	m, found := testserver.GetBackend(s[0]).Load(from, []string{"Bob@external.com", "mal@external.com"})
-	assert.True(t, found)
-
-	t.Logf("Found %t, mail %+v\n", found, m)
-}
-
-func TestClient_SendMailDirectAllRejectedPipelining(t *testing.T) {
-	data := []byte("Hello World!")
-	from := "alice@internal.com"
-	recipients := []string{"notfound@external.com"}
-
-	res, err := Send(
-		context.Background(),
-		from,
-		recipients,
-		data,
-		withTestServer(addr[0]),
-		WithBasic(client.WithEnablePIPELINING(true)),
-	)
-	require.NoError(t, err)
-
-	require.Empty(t, res.Responses)
-	require.Len(t, res.Failures, 1)
-	require.Equal(t, recipients, res.Failures[0].Rcpts)
-}
-
-var pipeliningCases = []struct {
-	name       string
-	pipelining bool
-}{
-	{name: "without pipelining"},
-	{name: "with pipelining", pipelining: true},
-}
-
-// sendReport sends a mail to rcpts and returns the report, failing the test on
-// a transport level error.
-func sendReport(t *testing.T, rcpts []string, pipelining bool) Report {
-	t.Helper()
-
-	opts := []Option{withTestServer(addr[0]), WithBasic(client.WithEnablePIPELINING(pipelining))}
-
-	res, err := Send(
-		context.Background(),
-		"alice@internal.com",
-		rcpts,
-		"Hello World!",
-		opts...,
-	)
-	require.NoError(t, err)
-
-	return res
-}
-
-// TestClient_SendMailAllRejectedKeepsPerRcptFailures checks that the individual
-// rejection reasons survive when every recipient is refused.
-//
-// A server following RFC 2920 3.2 (3) answers DATA negatively once no valid
-// recipient is left, so the transaction ends in an error. That error describes
-// the transaction ("no valid recipients"), not any single address, and must not
-// replace the per recipient 550s that were already collected.
-func TestClient_SendMailAllRejectedKeepsPerRcptFailures(t *testing.T) {
-	rcpts := []string{"notfound1@external.com", "notfound2@external.com", "notfound3@external.com"}
-
-	for _, tc := range pipeliningCases {
-		t.Run(tc.name, func(t *testing.T) {
-			res := sendReport(t, rcpts, tc.pipelining)
-
-			assert.Empty(t, res.Responses, "nothing was delivered")
-			require.Len(t, res.Failures, len(rcpts), "one failure per recipient")
-
-			byRcpt := map[string]error{}
-			for _, f := range res.Failures {
-				require.Len(t, f.Rcpts, 1,
-					"a failure must name a single recipient, got %v", f.Rcpts)
-				byRcpt[f.Rcpts[0]] = f.Error
-			}
-
-			for _, rcpt := range rcpts {
-				err, ok := byRcpt[rcpt]
-				require.True(t, ok, "no failure reported for %s", rcpt)
-
-				var status *deltasmtp.StatusError
-				require.ErrorAs(t, err, &status)
-				assert.Equal(t, 550, status.Code,
-					"%s must carry its own rejection, not the DATA rejection", rcpt)
-				assert.Contains(t, err.Error(), rcpt,
-					"%s must carry its own reply text", rcpt)
-			}
-		})
-	}
-}
-
-// TestClient_SendMailPartiallyRejectedKeepsPerRcptFailures is the counterpart:
-// the accepted recipients still get a response and are not blamed for the
-// rejection of another address.
-func TestClient_SendMailPartiallyRejectedKeepsPerRcptFailures(t *testing.T) {
-	accepted := []string{"Bob@external.com", "mal@external.com"}
-	rejected := "notfound1@external.com"
-	rcpts := []string{accepted[0], rejected, accepted[1]}
-
-	for _, tc := range pipeliningCases {
-		t.Run(tc.name, func(t *testing.T) {
-			res := sendReport(t, rcpts, tc.pipelining)
-
-			require.Len(t, res.Failures, 1)
-			assert.Equal(t, []string{rejected}, res.Failures[0].Rcpts)
-
-			require.Len(t, res.Responses, 1)
-			assert.Equal(t, accepted, res.Responses[0].Rcpts,
-				"delivered recipients must exclude the rejected one")
-			// The accepted recipients share rcpts until the rejected one.
-			assert.Equal(t, []string{accepted[0], rejected, accepted[1]}, rcpts,
-				"the recipients of the caller must not be modified")
-		})
-	}
-}
-
-// TestClient_SendMailPartiallyRejectedManyRcpts checks that a partial rejection
-// doesn't make Send slow with many recipients. Sorting out the accepted
-// recipients must not compare every recipient with every failure.
-//
-// The time is compared with the same send without rejections, so the network
-// part, the race detector and the machine speed cancel out.
-func TestClient_SendMailPartiallyRejectedManyRcpts(t *testing.T) {
-	const n = 50000
-
-	send := func(rcpts []string) (Report, time.Duration) {
-		start := time.Now()
-		res, err := Send(
-			context.Background(),
-			"alice@internal.com",
-			rcpts,
-			"Hello World!",
-			withTestServer(addr[2]),
-			WithBasic(client.WithEnablePIPELINING(true)),
-			WithMaxRecipients(0),
-		)
-		require.NoError(t, err)
-		return res, time.Since(start)
-	}
-
-	// every second recipient is rejected
-	rcpts := make([]string, n)
-	accepted := make([]string, 0, n/2)
-	for i := range rcpts {
-		if i%2 == 1 {
-			rcpts[i] = fmt.Sprintf("notfound%d@external.com", i)
-		} else {
-			rcpts[i] = fmt.Sprintf("%d@external.com", i)
-			accepted = append(accepted, rcpts[i])
-		}
-	}
-
-	_, baseline := send(makeEmails(n))
-	res, partial := send(rcpts)
-
-	require.Len(t, res.Failures, n/2)
-	require.Len(t, res.Responses, 1)
-	require.Equal(t, accepted, res.Responses[0].Rcpts)
-
-	limit := max(5*baseline, 500*time.Millisecond)
-	require.Less(t, partial, limit,
-		"partial rejection took %v, the send without rejections %v", partial, baseline)
-}
-
-func TestAcceptedRcpts(t *testing.T) {
-	errRejected := errors.New("rejected")
-	fail := func(rcpts ...string) resolve.Failure { return resolve.Failure{Rcpts: rcpts, Error: errRejected} }
-
-	for name, tc := range map[string]struct {
-		rcpts    []string
-		failures []resolve.Failure
-		want     []string
-	}{
-		"keeps order": {
-			rcpts:    []string{"a", "b", "c", "d"},
-			failures: []resolve.Failure{fail("b"), fail("d")},
-			want:     []string{"a", "c"},
-		},
-		"failure out of order": {
-			rcpts:    []string{"a", "b", "c"},
-			failures: []resolve.Failure{fail("c"), fail("a")},
-			want:     []string{"b"},
-		},
-		"failure with multiple recipients": {
-			rcpts:    []string{"a", "b", "c"},
-			failures: []resolve.Failure{fail("a", "c")},
-			want:     []string{"b"},
-		},
-		"duplicate recipient is removed each time": {
-			rcpts:    []string{"a", "b", "a"},
-			failures: []resolve.Failure{fail("a")},
-			want:     []string{"b"},
-		},
-		"unknown failed recipient": {
-			rcpts:    []string{"a", "b"},
-			failures: []resolve.Failure{fail("x"), fail("y"), fail("z")},
-			want:     []string{"a", "b"},
-		},
-		"all rejected": {
-			rcpts:    []string{"a", "b"},
-			failures: []resolve.Failure{fail("a"), fail("b")},
-			want:     []string{},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rcpts := slices.Clone(tc.rcpts)
-			require.Equal(t, tc.want, acceptedRcpts(rcpts, tc.failures))
-			require.Equal(t, tc.rcpts, rcpts, "rcpts must not be modified")
-		})
-	}
-}
-
-func TestClient_SendMailDirectFail(t *testing.T) {
-	data := []byte("Hello World!")
-	from := "alice@internal.com"
-	recipients := []string{"Bob@external.com", "notfound@external.com"}
-
-	rec, err := Send(
-		context.Background(),
-		from,
-		recipients,
-		data,
-		withTestServer(addr[0]),
-		WithBasic(client.WithEnablePIPELINING(false)),
-	)
-	require.Len(t, rec.Failures, 1)
-	require.Equal(t, []string{"notfound@external.com"}, rec.Failures[0].Rcpts)
-	require.ErrorContains(t, rec.Failures[0].Error, "550")
-
-	require.NoError(t, err)
-
-	// Lookup email.
-	m, found := testserver.GetBackend(s[0]).Load(from, []string{"Bob@external.com"})
-	assert.True(t, found)
-
-	t.Logf("Found %t, mail %+v\n", found, m)
-}
-
 func TestClient_SendMail_MultipleAddresses(t *testing.T) {
 	c := New(withTestServer(addr[0], "0.0.0.0")) // second is invalid
 	require.NotNil(t, c)
@@ -650,44 +397,12 @@ func TestClient_SendMailUTF8Force(t *testing.T) {
 	require.ErrorContains(t, err, "server does not support SMTPUTF8")
 }
 
-func TestClient_AllRejectedKeepsConnection(t *testing.T) {
-	c := New(withTestServer(addr[0]), WithBasic(client.WithEnablePIPELINING(true)))
-
-	require.NoError(t, c.Connect(t.Context()))
-	t.Cleanup(func() { _ = c.Terminate() })
-
-	res, err := c.Send(t.Context(), "alice@internal.com",
-		[]string{"notfound1@external.com"}, "Hello World!")
-	_, failures := unpack(res)
-
-	// the rejection of DATA/BDAT without a recipient must not hide the recipient failures
-	require.NoError(t, err)
-	require.Len(t, failures, 1)
-	assert.True(t, c.Connected(), "connection must survive an all rejected transaction")
-}
-
-func TestClient_AllRejectedChunkingKeepsConnection(t *testing.T) {
-	c := New(withTestServer(addr[2]), WithBasic(client.WithEnablePIPELINING(true)))
-
-	require.NoError(t, c.Connect(t.Context()))
-	t.Cleanup(func() { _ = c.Terminate() })
-
-	res, err := c.Send(t.Context(), "alice@internal.com",
-		[]string{"notfound1@external.com"}, "Hello World!")
-	_, failures := unpack(res)
-
-	// the rejection of DATA/BDAT without a recipient must not hide the recipient failures
-	require.NoError(t, err)
-	require.Len(t, failures, 1)
-	assert.True(t, c.Connected(), "connection must survive an all rejected transaction")
-}
-
 func TestClient_InvalidLocalName(t *testing.T) {
 	c := New(withTestServer(addr[0]), WithBasic(
 		client.WithLocalName("hostinjection>\n\rDATA\r\nInjected message body\r\n.\r\nQUIT\r\n")),
 	)
 	require.NotNil(t, c)
-	require.ErrorContains(t, c.Connect(context.Background()), "smtp: the local name must not contain CR or LF")
+	require.ErrorContains(t, c.Connect(context.Background()), "smtp: the local name must not be empty or contain CR or LF")
 }
 
 func TestClient_Client(t *testing.T) {
@@ -758,7 +473,7 @@ func TestSendAdvancedSize(t *testing.T) {
 		size.Store(opts.Size)
 		return nil
 	}
-	srv := testserver.Standard(serverTLS, server.WithBackend(be))
+	srv := testserver.Standard(serverBase, server.WithBackend(be))
 	l, err := srv.Listen()
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(context.Background(), l) }()
@@ -783,7 +498,7 @@ func TestSendAdvancedSize(t *testing.T) {
 }
 
 // unpack returns the status of the last response and the failures of res.
-func unpack(res Report) (*deltasmtp.Status, []resolve.Failure) {
+func unpack(res Report) (*deltasmtp.Status, deltasmtp.Failures) {
 	if len(res.Responses) == 0 {
 		return nil, res.Failures
 	}

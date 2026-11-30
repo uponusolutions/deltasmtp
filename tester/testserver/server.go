@@ -1,4 +1,4 @@
-// Package smtptester implements a simple SMTP server for testing. All
+// Package testserver implements a simple SMTP server for testing. All
 // received mails are saved in a sync.Map with a key:
 //
 //	From+Recipient1+Recipient2
@@ -19,10 +19,11 @@ import (
 	"github.com/uponusolutions/deltasmtp/tester"
 )
 
-// Standard returns a standard SMTP server listening on a random Port.
+// Standard returns a standard SMTP server listening on a random port of the
+// loopback interface, it isn't reachable from the network.
 func Standard(opts ...server.Option) *server.Server {
 	defaultOpts := []server.Option{
-		server.WithAddr(":0"),
+		server.WithAddr("127.0.0.1:0"),
 		server.WithCommandTimeout(10 * time.Second),
 		server.WithMaxMessageBytes(1024 * 1024),
 		server.WithMaxRecipients(100),
@@ -38,7 +39,7 @@ func Standard(opts ...server.Option) *server.Server {
 // Backend
 ///////////////////////////////////////////////////////////////////////////
 
-// Backend is the backend for out test server.
+// Backend is the backend of the test server.
 // It contains a sync.Map with all mails received.
 type Backend struct {
 	Mails sync.Map
@@ -91,7 +92,7 @@ func (b *Backend) Load(from string, recipients []string) (*tester.Mail, bool) {
 // Session
 ///////////////////////////////////////////////////////////////////////////
 
-// A Session is returned after successful login.
+// Session is a session of the test server, it stores every received mail in its Backend.
 type Session struct {
 	backend *Backend
 	mail    *tester.Mail
@@ -104,19 +105,19 @@ func newSession(b *Backend) *Session {
 	}
 }
 
-// Reset implements Reset interface.
+// Reset implements server.Session.
 func (s *Session) Reset(ctx context.Context, _ bool) (context.Context, error) {
 	s.mail = &tester.Mail{}
 
 	return ctx, nil
 }
 
-// Close implements the Close interface.
+// Close implements server.Session.
 func (s *Session) Close(_ context.Context, _ error) {
 	s.mail = &tester.Mail{}
 }
 
-// Mail implements the Mail interface.
+// Mail implements server.Session, it calls Backend.Mail if set.
 func (s *Session) Mail(ctx context.Context, from string, options *deltasmtp.MailOptions) error {
 	if s.backend.Mail != nil {
 		if err := s.backend.Mail(ctx, from, options); err != nil {
@@ -129,7 +130,7 @@ func (s *Session) Mail(ctx context.Context, from string, options *deltasmtp.Mail
 	return nil
 }
 
-// Rcpt implements the Rcpt interface.
+// Rcpt implements server.Session, it calls Backend.Rcpt if set.
 func (s *Session) Rcpt(ctx context.Context, to string, options *deltasmtp.RcptOptions) error {
 	if s.backend.Rcpt != nil {
 		if err := s.backend.Rcpt(ctx, to, options); err != nil {
@@ -142,7 +143,7 @@ func (s *Session) Rcpt(ctx context.Context, to string, options *deltasmtp.RcptOp
 	return nil
 }
 
-// Data implements the Data interface.
+// Data implements server.Session.
 func (s *Session) Data(_ context.Context, r func() io.Reader) (string, error) {
 	var err error
 

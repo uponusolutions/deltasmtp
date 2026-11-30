@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
-	"github.com/uponusolutions/deltasmtp/resolve"
 	"github.com/uponusolutions/deltasmtp/tester"
 )
 
@@ -137,7 +137,7 @@ func (r *randomServer) listen(t *testing.T) string {
 }
 
 // checkFailure checks that f is the server's answer to its recipients.
-func (r *randomServer) checkFailure(t *testing.T, f resolve.Failure) {
+func (r *randomServer) checkFailure(t *testing.T, f deltasmtp.Failure) {
 	t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()

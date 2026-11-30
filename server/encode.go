@@ -11,8 +11,8 @@ import (
 	"github.com/uponusolutions/deltasmtp/internal/parse"
 )
 
-// Parses the BY argument defined in RFC2852 section 4.
-// Returns pointer to options or nil if invalid.
+// parseDeliverByArgument parses the BY argument (RFC 2852 section 4), nil if
+// it is malformed.
 func parseDeliverByArgument(arg string) *deltasmtp.DeliverByOptions {
 	secondsStr, modeStr, ok := strings.Cut(arg, ";")
 	if !ok {
@@ -36,6 +36,8 @@ func parseDeliverByArgument(arg string) *deltasmtp.DeliverByOptions {
 	}
 }
 
+// decodeSASLResponse decodes a base64 SASL response, "=" is the empty initial
+// response (RFC 4954 section 4).
 func decodeSASLResponse(s string) ([]byte, error) {
 	if s == "=" {
 		return []byte{}, nil
@@ -43,36 +45,42 @@ func decodeSASLResponse(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
-// This regexp matches 'hexchar' token defined in
-// https://tools.ietf.org/html/rfc4954#section-8 however it is intentionally
-// relaxed by requiring only '+' to be present.  It allows us to detect
-// malformed values such as +A or +HH and report them appropriately.
-var hexcharRe = regexp.MustCompile(`\+[0-9A-F]?[0-9A-F]?`)
-
+// decodeXtext decodes the xtext form of RFC 3461 section 4: every hexchar
+// "+" 2(HEXDIG upper case) is an octet, e.g. "+C3+A4" is "ä".
 func decodeXtext(val string) (string, error) {
 	if !strings.Contains(val, "+") {
 		return val, nil
 	}
 
-	var replaceErr error
-	decoded := hexcharRe.ReplaceAllStringFunc(val, func(match string) string {
-		if len(match) != 3 {
-			replaceErr = errors.New("incomplete hexchar")
-			return ""
+	b := make([]byte, 0, len(val))
+	for i := 0; i < len(val); i++ {
+		if val[i] != '+' {
+			b = append(b, val[i])
+			continue
 		}
-		char, err := strconv.ParseInt(match, 16, 8)
-		if err != nil {
-			replaceErr = err
-			return ""
+		if i+2 >= len(val) {
+			return "", errors.New("incomplete hexchar")
 		}
-
-		return string(rune(char))
-	})
-	if replaceErr != nil {
-		return "", replaceErr
+		hi, okHi := upperHexValue(val[i+1])
+		lo, okLo := upperHexValue(val[i+2])
+		if !okHi || !okLo {
+			return "", errors.New("malformed hexchar " + val[i:i+3])
+		}
+		b = append(b, hi<<4|lo)
+		i += 2
 	}
+	return string(b), nil
+}
 
-	return decoded, nil
+// upperHexValue returns the value of the upper case hex digit ch.
+func upperHexValue(ch byte) (byte, bool) {
+	switch {
+	case '0' <= ch && ch <= '9':
+		return ch - '0', true
+	case 'A' <= ch && ch <= 'F':
+		return ch - 'A' + 10, true
+	}
+	return 0, false
 }
 
 // This regexp matches 'EmbeddedUnicodeChar' token defined in
@@ -83,7 +91,7 @@ func decodeXtext(val string) (string, error) {
 // So it allows us to detect malformed values and report them appropriately.
 var eUOrDCharRe = regexp.MustCompile(`\\x[{][0-9A-F]+[}]|[[:cntrl:] \\+=]`)
 
-// Decodes the utf-8-addr-xtext or the utf-8-addr-unitext form.
+// decodeUTF8AddrXtext decodes the utf-8-addr-xtext or the utf-8-addr-unitext form.
 func decodeUTF8AddrXtext(val string) (string, error) {
 	var replaceErr error
 	decoded := eUOrDCharRe.ReplaceAllStringFunc(val, func(match string) string {

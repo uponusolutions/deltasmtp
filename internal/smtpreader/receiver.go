@@ -16,7 +16,7 @@ import (
 // ErrTooManyResponseLines is returned if a response exceeds the maximum response lines.
 var ErrTooManyResponseLines = textproto.ProtocolError("response has too many lines")
 
-// Receiver is used as a wrapper around a connection to read from it
+// Receiver reads command lines (server) or replies (client) from a connection.
 type Receiver struct {
 	*bufio.Reader
 	maxLineLength      int
@@ -24,7 +24,8 @@ type Receiver struct {
 	lineLengthExceeded bool
 }
 
-// NewReceiver creates a new connection wrapper.
+// NewReceiver returns a Receiver reading from conn. readerSize 0 uses 4 KiB, a
+// zero or negative maxLineLength or maxResponseLines disables the limit.
 func NewReceiver(
 	conn io.Reader,
 	readerSize int,
@@ -65,18 +66,9 @@ func (t *Receiver) ReadFullLine() (string, error) {
 //	...
 //	code message line n
 //
-// where code is a three-digit status code. The first line starts with the
-// code and a hyphen. The response is terminated by a line that starts
-// with the same code followed by a space. Each line in message is
-// separated by a newline (\n).
-//
-// See page 36 of RFC 959 (https://www.ietf.org/rfc/rfc959.txt) for
-// details of another form of response accepted:
-//
-//	code-message line 1
-//	message line 2
-//	...
-//	code message line n
+// where code is a three-digit status code. Every line but the last has a
+// hyphen after the code, the last one a space. Every line has the same code
+// and enhanced code (RFC 5321 section 4.2.1), anything else is an error.
 func (t *Receiver) ReadResponse() (*deltasmtp.Status, error) {
 	line, err := t.ReadFullLine()
 	if err != nil {
@@ -101,7 +93,7 @@ func (t *Receiver) ReadResponseValid(expectCode int) error {
 	if err != nil {
 		return err
 	}
-	if code, ok := parseCode(line); ok && line[3] == ' ' && !IsCodeUnexpected(code, expectCode) {
+	if code, ok := parseCode(line); ok && (len(line) == 3 || line[3] == ' ') && !IsCodeUnexpected(code, expectCode) {
 		return nil
 	}
 
@@ -162,43 +154,58 @@ func (t *Receiver) readResponseExtra(status *deltasmtp.Status, continued bool, a
 	return nil
 }
 
+// parseFirstCodeLine parses the first line of a reply (RFC 5321 section 4.2):
+//
+//	Reply-line = *( Reply-code "-" [ textstring ] CRLF )
+//	             Reply-code [ SP textstring ] CRLF
 func parseFirstCodeLine(line string) (*deltasmtp.Status, bool, error) {
-	if len(line) < 4 || line[3] != ' ' && line[3] != '-' {
+	if len(line) < 3 || len(line) > 3 && line[3] != ' ' && line[3] != '-' {
 		return nil, false, textproto.ProtocolError(fmt.Sprintf("short response: %q", line))
 	}
-	continued := line[3] == '-'
 	code, ok := parseCode(line)
 	if !ok {
 		return nil, false, textproto.ProtocolError(fmt.Sprintf("invalid response code: %q", line))
 	}
+	if len(line) == 3 { // only the code, the text is optional
+		return deltasmtp.NewStatus(code, deltasmtp.EnhancedCode{}, ""), false, nil
+	}
+	continued := line[3] == '-'
 	message := line[4:]
 
-	// all 2xx, 4xx, and 5xx response lines may start with an enhanced code
+	// all 2xx, 4xx, and 5xx response lines may start with an enhanced code,
+	// the text after it may be missing (e.g. "250 2.0.0")
 	if code < 300 || code >= 400 {
-		if enhPart, rest, ok := strings.Cut(message, " "); ok {
-			if enhCode, ok := parseEnhancedCode(enhPart, code); ok {
-				return deltasmtp.NewStatus(code, enhCode, rest), continued, nil
-			}
+		enhPart, rest, _ := strings.Cut(message, " ")
+		if enhCode, ok := parseEnhancedCode(enhPart, code); ok {
+			return deltasmtp.NewStatus(code, enhCode, rest), continued, nil
 		}
 	}
-	return deltasmtp.NewStatus(code, deltasmtp.NoEnhancedCode, message), continued, nil
+	return deltasmtp.NewStatus(code, deltasmtp.EnhancedCode{}, message), continued, nil
 }
 
-// parseExtraCodeLine does strict verification like described in RFC 5321:
-// every line has the code and enhanced code (if any) of the first line.
+// parseExtraCodeLine parses a further line of a reply. It is strict like RFC 5321
+// and RFC 2034: every line has the code and the enhanced code (if any) of the
+// first line. The text is optional, also after the enhanced code (e.g. "250 2.0.0").
 func parseExtraCodeLine(line string, codeString string, enhCode string) (bool, string, error) {
-	start := 4 // the message starts after the code, the enhanced code and their spaces
-	if enhCode != "" {
-		start += len(enhCode) + 1
-	}
-	if len(line) < start ||
-		(line[3] != ' ' && line[3] != '-') ||
-		line[0:3] != codeString ||
-		line[4:4+len(enhCode)] != enhCode ||
-		(enhCode != "" && line[start-1] != ' ') {
+	rest, ok := strings.CutPrefix(line, codeString)
+	if !ok {
 		return false, "", textproto.ProtocolError(fmt.Sprintf("invalid response: %q", line))
 	}
-	return line[3] == '-', line[start:], nil
+	if rest == "" { // the last line, only the code
+		return false, "", nil
+	}
+	sep, text := rest[0], rest[1:]
+	if sep != ' ' && sep != '-' {
+		return false, "", textproto.ProtocolError(fmt.Sprintf("invalid response: %q", line))
+	}
+	if enhCode != "" {
+		after, ok := strings.CutPrefix(text, enhCode)
+		if !ok || after != "" && after[0] != ' ' {
+			return false, "", textproto.ProtocolError(fmt.Sprintf("invalid response: %q", line))
+		}
+		text = strings.TrimPrefix(after, " ")
+	}
+	return sep == '-', text, nil
 }
 
 // parseEnhancedCode parses an enhanced status code (RFC 3463, RFC 2034):
@@ -212,7 +219,7 @@ func parseExtraCodeLine(line string, codeString string, enhCode string) (bool, s
 // false then. That is common (e.g. the greeting), so no error is built for it.
 func parseEnhancedCode(s string, replyCode int) (code deltasmtp.EnhancedCode, ok bool) {
 	if strings.Count(s, ".") != 2 {
-		return deltasmtp.NoEnhancedCode, false
+		return deltasmtp.EnhancedCode{}, false
 	}
 
 	for i := range code {
@@ -224,21 +231,21 @@ func parseEnhancedCode(s string, replyCode int) (code deltasmtp.EnhancedCode, ok
 		}
 		if len(part) == 0 || len(part) > maxDigits || len(part) > 1 && part[0] == '0' ||
 			strings.IndexFunc(part, func(r rune) bool { return r < '0' || r > '9' }) != -1 {
-			return deltasmtp.NoEnhancedCode, false
+			return deltasmtp.EnhancedCode{}, false
 		}
 		code[i], _ = strconv.Atoi(part)
 	}
 
 	if code[0] != replyCode/100 || code[0] != 2 && code[0] != 4 && code[0] != 5 {
-		return deltasmtp.NoEnhancedCode, false
+		return deltasmtp.EnhancedCode{}, false
 	}
 	return code, true
 }
 
 // parseCode returns the reply code at the start of line, three digits from 100
-// to 999. ok is false if line doesn't start with one or is shorter than four bytes.
+// to 999. ok is false if line doesn't start with one.
 func parseCode[T string | []byte](line T) (code int, ok bool) {
-	if len(line) < 4 {
+	if len(line) < 3 {
 		return 0, false
 	}
 	for i := range 3 {
@@ -251,11 +258,9 @@ func parseCode[T string | []byte](line T) (code int, ok bool) {
 	return code, true
 }
 
-// IsCodeUnexpected validates if the code is unexpected.
-// If the prefix of the status does not match the digits in expectCode,
-// ReadResponse returns with err set to &Error{code, message}.
-// For example, if expectCode is 31, an error will be returned if
-// the status is not in the range [310,319].
+// IsCodeUnexpected reports whether code doesn't start with the digits of
+// expectCode. For example, if expectCode is 31, every code outside [310,319] is
+// unexpected. An expectCode of 0 accepts every code.
 func IsCodeUnexpected(code int, expectCode int) bool {
 	return 1 <= expectCode && expectCode < 10 && code/100 != expectCode ||
 		10 <= expectCode && expectCode < 100 && code/10 != expectCode ||

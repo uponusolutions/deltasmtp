@@ -1,12 +1,20 @@
 test:
 	go test ./...
 
+# TestMailerAllocs is skipped with the race detector (it allocates by itself),
+# so it runs once more without.
 race:
 	go test  ./... -race
+	go test ./benchmark -run '^TestMailerAllocs$$' -count=1
 
 cover:
 	go test ./... -tags cover -race -coverprofile=coverage.out
 	go tool -modfile=go.tool.mod cover -html=coverage.out -o coverage.html
+
+# The Go files of the repository, tracked and new ones. Files deleted but still in
+# the index (e.g. an unstaged rename) are skipped, gopls fails on a missing file.
+GO_FILES = $(shell git ls-files --cached --others --exclude-standard '*.go' ':!:benchmark/compare/*' \
+	| while read -r f; do [ -f "$$f" ] && echo "$$f"; done)
 
 # gopls check runs the gopls analyzers as shown by editors, golangci-lint can't run
 # them. -severity=hint includes the modernize suggestions, the default only reports warnings.
@@ -14,7 +22,7 @@ cover:
 lint:
 	echo "Linting go"
 	go tool -modfile=go.tool.mod golangci-lint run
-	out=$$(go tool -modfile=go.gopls.mod gopls check -severity=hint $$(git ls-files --cached --others --exclude-standard '*.go' ':!:benchmark/compare/*')) && \
+	out=$$(go tool -modfile=go.gopls.mod gopls check -severity=hint $(GO_FILES)) && \
 		if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 benchlog:

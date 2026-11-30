@@ -40,7 +40,7 @@ func TestSecurity_StartTLSRejectedNoPlaintextReuse(t *testing.T) {
 	assert.False(t, f.Received("DATA"), "body was sent in cleartext")
 }
 
-// H2: with the default (prefer STARTTLS) a failed TLS handshake falls back to
+// H2: with SecurityPreferStartTLS a failed TLS handshake falls back to
 // plain and still authenticates. This is intended and documented; mandatory
 // STARTTLS must never send the credentials.
 func TestSecurity_BrokenHandshakeAuth(t *testing.T) {
@@ -63,4 +63,17 @@ func TestSecurity_BrokenHandshakeAuth(t *testing.T) {
 
 		assert.Equal(t, wantAuth, f.Received("AUTH"), "security %d", security)
 	}
+}
+
+// A server without STARTTLS fails mandatory STARTTLS with ErrNoSTARTTLS, a
+// temporary failure: the mail is deferred, not bounced.
+func TestSecurity_NoSTARTTLSTemporary(t *testing.T) {
+	f := &tester.FakeServer{}
+	c := New(WithServerAddresses(f.Listen(t)))
+
+	res, err := c.Send(t.Context(), "from@example.com", []string{"to@example.com"}, "Subject: x\r\n\r\n")
+	require.ErrorIs(t, err, ErrNoSTARTTLS)
+	require.Len(t, res.Failures, 1)
+	assert.True(t, res.Failures[0].Temporary())
+	assert.False(t, f.Received("MAIL"))
 }

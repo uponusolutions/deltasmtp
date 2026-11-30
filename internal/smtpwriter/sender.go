@@ -6,12 +6,12 @@ import (
 	"io"
 )
 
-// Sender is used as a wrapper around a connection to write to it.
+// Sender writes commands (client) or replies (server) to a connection.
 type Sender struct {
 	*bufio.Writer
 }
 
-// NewSender creates a new writer wrapper.
+// NewSender returns a Sender writing to conn, writerSize 0 uses 4 KiB.
 func NewSender(
 	conn io.Writer,
 	writerSize int,

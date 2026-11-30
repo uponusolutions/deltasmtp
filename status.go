@@ -9,7 +9,11 @@ import (
 	"strings"
 )
 
-// EnhancedCode is the SMTP enhanced code
+// EnhancedCode is the SMTP enhanced status code (RFC 3463), e.g. {5, 1, 1}.
+// The zero value EnhancedCode{} means none, the reply is written without one.
+//
+// Note that RFC 2034 requires an enhanced code to be included in all 2xx, 4xx
+// and 5xx responses.
 type EnhancedCode [3]int
 
 // Status is a reply of the server: the reply code, enhanced status code (if
@@ -46,6 +50,12 @@ func (e *StatusError) Error() string {
 	return e.Status().String()
 }
 
+// Permanent reports whether the reply is a permanent failure (5xx), see
+// Failure.Permanent.
+func (e *StatusError) Permanent() bool {
+	return e.Code/100 == 5
+}
+
 // IsStatusError reports whether err is, or wraps, a *StatusError, e.g. a reply of the
 // server rejecting a command. It is false for a nil err.
 //
@@ -66,18 +76,11 @@ func StatusCode(err error) int {
 	return 0
 }
 
-// NoEnhancedCode is used to indicate that enhanced error code should not be
-// included in response.
-//
-// Note that RFC 2034 requires an enhanced code to be included in all 2xx, 4xx
-// and 5xx responses.
-var NoEnhancedCode = EnhancedCode{0, 0, 0}
-
 // String returns the enhanced code as written in a reply, e.g. "5.1.1" or
-// "5.7.26" (RFC 3463: subject and detail have up to 3 digits), "" for
-// NoEnhancedCode.
+// "5.7.26" (RFC 3463: subject and detail have up to 3 digits), "" for none
+// (the zero value).
 func (enhCode EnhancedCode) String() string {
-	if enhCode == NoEnhancedCode {
+	if enhCode == (EnhancedCode{}) {
 		return ""
 	}
 	// 10 is the longest valid code with the trailing space, e.g. "5.123.123 ".
@@ -86,9 +89,9 @@ func (enhCode EnhancedCode) String() string {
 	return string(b[:len(b)-1])
 }
 
-// appendPart appends the enhanced code and a space to b, nothing for NoEnhancedCode.
+// appendPart appends the enhanced code and a space to b, nothing for none.
 func (enhCode EnhancedCode) appendPart(b []byte) []byte {
-	if enhCode == NoEnhancedCode {
+	if enhCode == (EnhancedCode{}) {
 		return b
 	}
 	b = strconv.AppendInt(b, int64(enhCode[0]), 10)
@@ -143,7 +146,7 @@ func (s *Status) Text() string {
 // Important: Should not be used for sending a response.
 func (s *Status) String() string {
 	base := fmt.Sprintf("%03d", s.Code)
-	if s.EnhancedCode != NoEnhancedCode {
+	if s.EnhancedCode != (EnhancedCode{}) {
 		base += " " + s.EnhancedCode.String()
 	}
 	if len(s.Lines) > 0 {
@@ -155,6 +158,8 @@ func (s *Status) String() string {
 // WriteTo writes the smtp status reply, it implements io.WriterTo. Every line
 // is appended to the free buffer of w if it has one (AvailableBuffer, e.g.
 // bufio.Writer) and written at once, so writing a reply doesn't allocate.
+// A CR or LF in a line is written as space, it would end the line and inject
+// a reply (e.g. from a queue id or a backend's text).
 func (s *Status) WriteTo(w io.Writer) (int64, error) {
 	lines := s.Lines
 	if len(lines) == 0 {
@@ -177,7 +182,7 @@ func (s *Status) WriteTo(w io.Writer) (int64, error) {
 			b = append(b, '-')
 		}
 		b = s.EnhancedCode.appendPart(b)
-		b = append(b, m...)
+		b = appendLine(b, m)
 		b = append(b, '\r', '\n')
 
 		p, err := w.Write(b)
@@ -188,6 +193,21 @@ func (s *Status) WriteTo(w io.Writer) (int64, error) {
 	}
 
 	return n, nil
+}
+
+// appendLine appends line to b with every CR and LF replaced by a space.
+func appendLine(b []byte, line string) []byte {
+	if !strings.ContainsAny(line, "\r\n") {
+		return append(b, line...)
+	}
+	for i := range len(line) {
+		if ch := line[i]; ch == '\r' || ch == '\n' {
+			b = append(b, ' ')
+		} else {
+			b = append(b, ch)
+		}
+	}
+	return b
 }
 
 // noLines is written for a status without a line, a reply has at least one.

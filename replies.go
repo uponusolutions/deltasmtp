@@ -19,5 +19,5 @@ var (
 	// Queued is returned if a message was accepted without a queue id.
 	Queued = NewStatus(250, EnhancedCode{2, 0, 0}, "OK: queued")
 	// StartMailInput is returned if the server is ready to receive the DATA content.
-	StartMailInput = NewStatus(354, NoEnhancedCode, "Go ahead. End your data with <CR><LF>.<CR><LF>")
+	StartMailInput = NewStatus(354, EnhancedCode{}, "Go ahead. End your data with <CR><LF>.<CR><LF>")
 )

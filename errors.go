@@ -32,6 +32,9 @@ var (
 	// ErrTooManyTransactions is returned if the client exceeded the
 	// transactions per session (RFC 9422 MAILMAX). The connection is closed.
 	ErrTooManyTransactions = newStatusError(421, EnhancedCode{4, 7, 0}, "Too many transactions in this session")
+	// ErrTooManyErrors is returned if the client exceeded the rejected commands
+	// per session (e.g. guessing passwords or recipients). The connection is closed.
+	ErrTooManyErrors = newStatusError(421, EnhancedCode{4, 7, 0}, "Too many errors in this session")
 	// ErrIdleTimeout is returned if the client exceeded the read timeout.
 	ErrIdleTimeout = newStatusError(421, EnhancedCode{4, 4, 2}, "Idle timeout, bye bye")
 	// ErrCommandLineTooLong is returned if a command line exceeds the maximum line length.
@@ -58,7 +61,7 @@ var (
 	// ErrMailParams is returned if the MAIL ESMTP parameters can't be parsed.
 	ErrMailParams = newStatusError(501, EnhancedCode{5, 5, 4}, "Unable to parse MAIL ESMTP parameters")
 	// ErrUnknownMailArg is returned if MAIL contains an unknown parameter.
-	ErrUnknownMailArg = newStatusError(500, EnhancedCode{5, 5, 4}, "Unknown MAIL FROM argument")
+	ErrUnknownMailArg = newStatusError(555, EnhancedCode{5, 5, 4}, "Unknown MAIL FROM argument")
 	// ErrNonASCIISender is returned if the MAIL address contains non-ASCII
 	// characters but SMTPUTF8 was not requested (RFC 6531 section 3.5).
 	ErrNonASCIISender = newStatusError(550, EnhancedCode{5, 6, 7}, "Non-ASCII addresses not permitted for that sender")
@@ -70,37 +73,37 @@ var (
 	// ErrMalformedSize is returned if the SIZE parameter isn't a valid integer.
 	ErrMalformedSize = newStatusError(501, EnhancedCode{5, 5, 4}, "Unable to parse SIZE as an integer")
 	// ErrMalformedXOORG is returned if the XOORG parameter is malformed.
-	ErrMalformedXOORG = newStatusError(500, EnhancedCode{5, 5, 4}, "Malformed XOORG parameter value")
+	ErrMalformedXOORG = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed XOORG parameter value")
 	// ErrXOORGNotImplemented is returned if XOORG is used but not enabled.
-	ErrXOORGNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "EnableXOORG is not implemented")
+	ErrXOORGNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "XOORG is not implemented")
 	// ErrSMTPUTF8NotImplemented is returned if SMTPUTF8 is used but not enabled.
-	ErrSMTPUTF8NotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "SMTPUTF8 is not implemented")
+	ErrSMTPUTF8NotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "SMTPUTF8 is not implemented")
 	// ErrREQUIRETLSNotImplemented is returned if REQUIRETLS is used but not enabled.
-	ErrREQUIRETLSNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "REQUIRETLS is not implemented")
+	ErrREQUIRETLSNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "REQUIRETLS is not implemented")
 	// ErrBINARYMIMENotImplemented is returned if BODY=BINARYMIME is used but not enabled.
-	ErrBINARYMIMENotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "BINARYMIME is not implemented")
+	ErrBINARYMIMENotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "BINARYMIME is not implemented")
 	// ErrUnknownBody is returned if the BODY parameter has an unknown value.
 	ErrUnknownBody = newStatusError(501, EnhancedCode{5, 5, 4}, "Unknown BODY value")
 	// ErrRETNotImplemented is returned if RET is used but DSN isn't enabled.
-	ErrRETNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "RET is not implemented")
+	ErrRETNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "RET is not implemented")
 	// ErrUnknownRET is returned if the RET parameter has an unknown value.
 	ErrUnknownRET = newStatusError(501, EnhancedCode{5, 5, 4}, "Unknown RET value")
 	// ErrENVIDNotImplemented is returned if ENVID is used but DSN isn't enabled.
-	ErrENVIDNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "ENVID is not implemented")
+	ErrENVIDNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "ENVID is not implemented")
 	// ErrMalformedENVID is returned if the ENVID parameter is malformed.
 	ErrMalformedENVID = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed ENVID parameter value")
 	// ErrMalformedAUTH is returned if the MAIL AUTH parameter is malformed.
-	ErrMalformedAUTH = newStatusError(500, EnhancedCode{5, 5, 4}, "Malformed AUTH parameter value")
+	ErrMalformedAUTH = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed AUTH parameter value")
 	// ErrMalformedAUTHMailbox is returned if the MAIL AUTH parameter contains an invalid mailbox.
-	ErrMalformedAUTHMailbox = newStatusError(500, EnhancedCode{5, 5, 4}, "Malformed AUTH parameter mailbox")
+	ErrMalformedAUTHMailbox = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed AUTH parameter mailbox")
 	// ErrDELIVERBYNotImplemented is returned if BY is used but DELIVERBY isn't enabled.
-	ErrDELIVERBYNotImplemented = newStatusError(501, EnhancedCode{5, 5, 4}, "DELIVERBY is not implemented")
+	ErrDELIVERBYNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "DELIVERBY is not implemented")
 	// ErrMalformedBY is returned if the BY parameter is malformed.
 	ErrMalformedBY = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed BY parameter value")
 	// ErrBYBelowMinimum is returned if the BY parameter is below the configured minimum.
 	ErrBYBelowMinimum = newStatusError(501, EnhancedCode{5, 5, 4}, "BY parameter is below server minimum")
 	// ErrMTPRIORITYNotImplemented is returned if MT-PRIORITY is used but not enabled.
-	ErrMTPRIORITYNotImplemented = newStatusError(501, EnhancedCode{5, 5, 4}, "MT-PRIORITY is not implemented")
+	ErrMTPRIORITYNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "MT-PRIORITY is not implemented")
 	// ErrMalformedMTPRIORITY is returned if the MT-PRIORITY parameter is malformed.
 	ErrMalformedMTPRIORITY = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed MT-PRIORITY parameter value")
 	// ErrMTPRIORITYOutOfRange is returned if the MT-PRIORITY parameter is outside the valid range.
@@ -113,7 +116,7 @@ var (
 	// ErrRcptParams is returned if the RCPT ESMTP parameters can't be parsed.
 	ErrRcptParams = newStatusError(501, EnhancedCode{5, 5, 4}, "Unable to parse RCPT ESMTP parameters")
 	// ErrUnknownRcptArg is returned if RCPT contains an unknown parameter.
-	ErrUnknownRcptArg = newStatusError(500, EnhancedCode{5, 5, 4}, "Unknown RCPT TO argument")
+	ErrUnknownRcptArg = newStatusError(555, EnhancedCode{5, 5, 4}, "Unknown RCPT TO argument")
 	// ErrNonASCIIRecipient is returned if a RCPT address contains non-ASCII
 	// characters but SMTPUTF8 was not requested (RFC 6531 section 3.5).
 	ErrNonASCIIRecipient = newStatusError(553, EnhancedCode{5, 6, 7},
@@ -124,15 +127,15 @@ var (
 	// ErrRcptNotAccepted is returned if the backend rejected RCPT with a non-SMTP error.
 	ErrRcptNotAccepted = newStatusError(451, EnhancedCode{4, 0, 0}, "Recipient not accepted")
 	// ErrNOTIFYNotImplemented is returned if NOTIFY is used but DSN isn't enabled.
-	ErrNOTIFYNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "NOTIFY is not implemented")
+	ErrNOTIFYNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "NOTIFY is not implemented")
 	// ErrMalformedNOTIFY is returned if the NOTIFY parameter is malformed.
 	ErrMalformedNOTIFY = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed NOTIFY parameter value")
 	// ErrORCPTNotImplemented is returned if ORCPT is used but DSN isn't enabled.
-	ErrORCPTNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "ORCPT is not implemented")
+	ErrORCPTNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "ORCPT is not implemented")
 	// ErrMalformedORCPT is returned if the ORCPT parameter is malformed.
 	ErrMalformedORCPT = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed ORCPT parameter value")
 	// ErrRRVSNotImplemented is returned if RRVS is used but not enabled.
-	ErrRRVSNotImplemented = newStatusError(501, EnhancedCode{5, 5, 4}, "RRVS is not implemented")
+	ErrRRVSNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "RRVS is not implemented")
 	// ErrMalformedRRVS is returned if the RRVS parameter is malformed.
 	ErrMalformedRRVS = newStatusError(501, EnhancedCode{5, 5, 4}, "Malformed RRVS parameter value")
 
@@ -142,6 +145,8 @@ var (
 	ErrVrfySyntax = newStatusError(501, EnhancedCode{5, 5, 2}, "Was expecting <address>")
 	// ErrVrfyParams is returned if the VRFY ESMTP parameters can't be parsed.
 	ErrVrfyParams = newStatusError(501, EnhancedCode{5, 5, 4}, "Unable to parse VRFY ESMTP parameters")
+	// ErrUnknownVrfyArg is returned if VRFY contains an unknown parameter.
+	ErrUnknownVrfyArg = newStatusError(555, EnhancedCode{5, 5, 4}, "Unknown VRFY argument")
 	// ErrUTF8ReplyRequired is returned if the reply to VRFY requires UTF-8 but
 	// SMTPUTF8 was not requested (RFC 6531 section 3.7.4.2).
 	ErrUTF8ReplyRequired = newStatusError(550, EnhancedCode{5, 6, 8},
@@ -160,16 +165,19 @@ var (
 	ErrAuthTemporaryFailure = newStatusError(454, EnhancedCode{4, 7, 0}, "Temporary authentication failure")
 	// ErrAuthUnsupported is returned if the authentication is not supported.
 	ErrAuthUnsupported = newStatusError(502, EnhancedCode{5, 7, 0}, "Authentication not supported")
+	// ErrAuthRequiresEHLO is returned for AUTH after HELO: AUTH is an ESMTP
+	// extension (RFC 4954), no mechanism was offered.
+	ErrAuthRequiresEHLO = newStatusError(503, EnhancedCode{5, 5, 1}, "Send EHLO first, AUTH requires it")
 	// ErrAuthUnknownMechanism is returned if AUTH uses a mechanism that isn't offered (RFC 4954).
 	ErrAuthUnknownMechanism = newStatusError(504, EnhancedCode{5, 5, 4}, "Unrecognized authentication type")
 	// ErrAlreadyAuthenticated is returned if AUTH is sent after a successful authentication.
 	ErrAlreadyAuthenticated = newStatusError(503, EnhancedCode{5, 5, 1}, "Already authenticated")
 	// ErrAuthMissingParam is returned if AUTH is sent without a mechanism.
-	ErrAuthMissingParam = newStatusError(502, EnhancedCode{5, 5, 4}, "Missing parameter")
+	ErrAuthMissingParam = newStatusError(501, EnhancedCode{5, 5, 4}, "Missing parameter")
 	// ErrInvalidBase64 is returned if an AUTH response isn't valid base64.
-	ErrInvalidBase64 = newStatusError(454, EnhancedCode{4, 7, 0}, "Invalid base64 data")
+	ErrInvalidBase64 = newStatusError(501, EnhancedCode{5, 5, 2}, "Invalid base64 data")
 	// ErrNoAuthHandler is returned if the session returned no handler for an offered mechanism.
-	ErrNoAuthHandler = newStatusError(451, EnhancedCode{4, 0, 0}, "No auth handler received, but mechanism seems valid.")
+	ErrNoAuthHandler = newStatusError(451, EnhancedCode{4, 0, 0}, "No auth handler for the mechanism")
 	// ErrAuthCancelled is returned if the client cancelled the AUTH exchange.
 	ErrAuthCancelled = newStatusError(501, EnhancedCode{5, 0, 0}, "Negotiation cancelled")
 
@@ -186,16 +194,20 @@ var (
 
 	// DATA and BDAT errors.
 
-	// ErrNoRecipients is returned if no recipients are set.
-	ErrNoRecipients = newStatusError(502, EnhancedCode{5, 5, 1}, "Missing RCPT TO command.")
+	// ErrNoRecipients is returned if DATA or BDAT is sent without an accepted
+	// recipient (RFC 5321 section 4.1.1.4).
+	ErrNoRecipients = newStatusError(554, EnhancedCode{5, 5, 1}, "No valid recipients")
 	// ErrDataTooLarge is returned if the maximum message size is exceeded.
 	ErrDataTooLarge = newStatusError(552, EnhancedCode{5, 3, 4}, "Maximum message size exceeded")
 	// ErrDataArgs is returned if DATA is sent with arguments.
 	ErrDataArgs = newStatusError(501, EnhancedCode{5, 5, 4}, "DATA command should not have any arguments")
-	// ErrDataBINARYMIME is returned if DATA is used for a BINARYMIME message.
-	ErrDataBINARYMIME = newStatusError(502, EnhancedCode{5, 5, 1}, "DATA not allowed for BINARYMIME messages")
+	// ErrDataNotRead is returned if Session.Data accepted a DATA message without
+	// reading it: without the 354 reply the client didn't send it.
+	ErrDataNotRead = newStatusError(451, EnhancedCode{4, 3, 0}, "Message not received, local error")
+	// ErrDataBINARYMIME is returned if DATA is used for a BINARYMIME message (RFC 3030 section 3).
+	ErrDataBINARYMIME = newStatusError(503, EnhancedCode{5, 5, 1}, "DATA not allowed for BINARYMIME messages")
 	// ErrCHUNKINGNotImplemented is returned if BDAT is used but CHUNKING isn't enabled.
-	ErrCHUNKINGNotImplemented = newStatusError(504, EnhancedCode{5, 5, 4}, "CHUNKING is not implemented")
+	ErrCHUNKINGNotImplemented = newStatusError(502, EnhancedCode{5, 5, 1}, "CHUNKING is not implemented")
 	// ErrBDATMissingSize is returned if BDAT is sent without a chunk size.
 	ErrBDATMissingSize = newStatusError(501, EnhancedCode{5, 5, 4}, "Missing chunk size argument")
 	// ErrBDATTooManyArgs is returned if BDAT is sent with too many arguments.

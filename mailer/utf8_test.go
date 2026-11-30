@@ -23,7 +23,7 @@ func utf8Server(t *testing.T) (string, *atomic.Bool) {
 		utf8.Store(opts.SMTPUTF8)
 		return nil
 	}
-	s := testserver.Standard(serverTLS, server.WithBackend(be), server.WithEnableSMTPUTF8(true))
+	s := testserver.Standard(serverBase, server.WithBackend(be), server.WithEnableSMTPUTF8(true))
 	l, err := s.Listen()
 	require.NoError(t, err)
 	go func() { _ = s.Serve(context.Background(), l) }()

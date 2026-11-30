@@ -4,8 +4,9 @@ import (
 	"io"
 )
 
-// A Buffer is a variable-sized buffer of bytes with [Buffer.Read] and [Buffer.Write] methods.
-// The zero value for Buffer is an empty buffer ready to use.
+// A Buffer reads the bytes it was created with by NewBuffer. Unlike
+// bytes.Buffer it implements only io.Reader (no WriteTo), so a copy reads it in
+// chunks like a file or a connection. The zero value is an empty buffer.
 type Buffer struct {
 	buf []byte // contents are the bytes buf[off : len(buf)]
 	off int    // read at &buf[off], write at &buf[len(buf)]
@@ -14,9 +15,7 @@ type Buffer struct {
 // empty reports whether the unread portion of the buffer is empty.
 func (b *Buffer) empty() bool { return len(b.buf) <= b.off }
 
-// Reset resets the buffer to be empty,
-// but it retains the underlying storage for use by future writes.
-// Reset is the same as [Buffer.Truncate](0).
+// Reset empties the buffer.
 func (b *Buffer) Reset() {
 	b.buf = b.buf[:0]
 	b.off = 0
@@ -44,9 +43,6 @@ func (b *Buffer) Read(p []byte) (n int, err error) {
 // initial contents. The new [Buffer] takes ownership of buf, and the
 // caller should not use buf after this call. NewBuffer is intended to
 // prepare a [Buffer] to read existing data.
-//
-// In most cases, new([Buffer]) (or just declaring a [Buffer] variable) is
-// sufficient to initialize a [Buffer].
 //
 // Buffer just implements a reader without any extra functionality.
 func NewBuffer(buf []byte) io.Reader { return &Buffer{buf: buf} }

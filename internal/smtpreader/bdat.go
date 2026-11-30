@@ -18,6 +18,7 @@ type Bdat struct {
 	maxMessageBytes int64
 	input           io.Reader
 	nextCommand     func() (string, string, error)
+	err             error // sticky, see Read
 }
 
 // BdatArg parses the arguments of a bdat command.
@@ -45,9 +46,10 @@ func BdatArg(arg string) (int64, bool, error) {
 		last = true
 	}
 
-	// ParseUint instead of Atoi so we will not accept negative values.
+	// ParseUint instead of Atoi so we will not accept negative values. A size
+	// of 0 is valid, also without LAST (RFC 3030 section 2: chunk-size = 1*DIGIT).
 	size, err := strconv.ParseUint(args[0], 10, 32)
-	if err != nil || (size == 0 && !last) {
+	if err != nil {
 		return 0, true, deltasmtp.ErrBDATMalformedSize
 	}
 
@@ -73,16 +75,37 @@ func (d *Bdat) Reset(size int64, last bool, maxMessageBytes int64, input io.Read
 	}
 }
 
+// Read reads the chunks, the BDAT command of each following chunk is read by
+// nextCommand. An error is sticky: every further Read returns it again, so a
+// backend reading on after an error (e.g. a malformed BDAT command, RSET or
+// QUIT instead of the next chunk) can't mistake it for the end of the message.
 func (d *Bdat) Read(b []byte) (int, error) {
-	if d.size == 0 {
+	if d.err != nil {
+		return 0, d.err
+	}
+	n, err := d.read(b)
+	if err != nil && err != io.EOF { //nolint:errorlint // read returns io.EOF itself, unwrapped
+		d.err = err
+	}
+	return n, err
+}
+
+// Err returns the sticky error of Read, nil if there was none (io.EOF isn't
+// an error).
+func (d *Bdat) Err() error {
+	return d.err
+}
+
+func (d *Bdat) read(b []byte) (int, error) {
+	for d.size == 0 { // the next chunk, an empty one (BDAT 0) is skipped
 		if d.last {
 			return 0, io.EOF
 		}
 
 		cmd, arg, err := d.nextCommand()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return 0, deltasmtp.ErrConnection
+			if errors.Is(err, io.EOF) { // the connection ended in the middle of the message
+				return 0, io.ErrUnexpectedEOF
 			}
 			return 0, err
 		}
@@ -92,10 +115,6 @@ func (d *Bdat) Read(b []byte) (int, error) {
 			d.size, d.last, err = BdatArg(arg)
 			if err != nil {
 				return 0, err
-			}
-
-			if d.last && d.size == 0 {
-				return 0, io.EOF
 			}
 		case "RSET":
 			return 0, deltasmtp.ErrBDATReset
@@ -119,9 +138,9 @@ func (d *Bdat) Read(b []byte) (int, error) {
 	d.bytesReceived += int64(n)
 	d.size -= int64(n)
 
-	// the reader should never throw EOF
+	// The chunk isn't complete: the connection ended in the middle of the message.
 	if errors.Is(err, io.EOF) {
-		err = deltasmtp.ErrConnection
+		err = io.ErrUnexpectedEOF
 	}
 
 	return n, err

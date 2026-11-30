@@ -34,8 +34,8 @@ func TestBdatWriterReaderFromExact(t *testing.T) {
 	require.Equal(t, int64(2), n)
 	require.NoError(t, d.Close())
 
-	// it's buffered but size matched exactly, empty last expected
-	require.Equal(t, "BDAT 2\r\nabBDAT 0 LAST\r\n", buf.String())
+	// the size matches the buffer exactly, it is still the single LAST chunk
+	require.Equal(t, "BDAT 2 LAST\r\nab", buf.String())
 }
 
 func TestBdatWriterBuffered(t *testing.T) {
@@ -92,15 +92,28 @@ func TestBdatWriterBuffered(t *testing.T) {
 		writeChunks(t, d, "a")
 		_, err := d.Write([]byte("b"))
 		require.NoError(t, err)
-		require.ErrorContains(t, d.Close(), "got more bytes")
+		require.ErrorIs(t, d.Close(), smtpwriter.ErrSize)
 	})
 
 	t.Run("WithSizeErrorTooLess", func(t *testing.T) {
 		var buf bytes.Buffer
 		d := smtpwriter.NewBdatWriterBuffered(bufio.NewWriter(&buf), func() error { return nil }, 3, make([]byte, 1048576*2))
 		writeChunks(t, d, "a", "b")
-		require.NoError(t, d.Close())
-		require.Equal(t, "BDAT 3 LAST\r\nab\x00", buf.String())
+		require.ErrorIs(t, d.Close(), smtpwriter.ErrSize)
+	})
+
+	// RFC 3030 section 2: after a rejected chunk nothing is buffered or sent,
+	// not even BDAT 0 LAST.
+	t.Run("NothingAfterRejection", func(t *testing.T) {
+		var buf bytes.Buffer
+		errRejected := errors.New("554 rejected")
+		d := smtpwriter.NewBdatWriterBuffered(bufio.NewWriter(&buf), func() error { return errRejected }, 0, make([]byte, 4))
+		_, err := d.Write([]byte("abcdefgh"))
+		require.ErrorIs(t, err, errRejected)
+		_, err = d.Write([]byte("ij"))
+		require.ErrorIs(t, err, errRejected)
+		require.ErrorIs(t, d.Close(), errRejected)
+		require.Equal(t, "BDAT 8\r\nabcdefgh", buf.String()) // larger than the buffer, sent directly
 	})
 }
 
@@ -248,3 +261,26 @@ func TestBdatWriterBufferedClosed(t *testing.T) {
 type errWriter struct{}
 
 func (errWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
+// onlyReader hides the WriterTo of its reader, so io.Copy uses ReadFrom.
+type onlyReader struct{ io.Reader }
+
+// A message ending exactly on the buffer size is sent as a single LAST chunk
+// by ReadFrom too, not as a full chunk plus "BDAT 0 LAST".
+func TestBdatWriterBufferedReadFromExactBuffer(t *testing.T) {
+	for _, tc := range []struct{ msg, want string }{
+		{"abcd", "BDAT 2\r\nabBDAT 2 LAST\r\ncd"},
+		{"abcde", "BDAT 2\r\nabBDAT 2\r\ncdBDAT 1 LAST\r\ne"},
+		{"ab", "BDAT 2 LAST\r\nab"},
+	} {
+		var buf bytes.Buffer
+		w := bufio.NewWriter(&buf)
+		replies := 0
+		d := smtpwriter.NewBdatWriterBuffered(w, func() error { replies++; return nil }, 0, make([]byte, 2))
+		_, err := io.Copy(d, onlyReader{bytes.NewBufferString(tc.msg)})
+		require.NoError(t, err)
+		require.NoError(t, d.Close())
+		require.Equal(t, tc.want, buf.String(), tc.msg)
+		require.Equal(t, (len(tc.msg)-1)/2, replies, tc.msg)
+	}
+}

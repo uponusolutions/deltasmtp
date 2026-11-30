@@ -47,8 +47,8 @@ var payloadConfigs = []payloadConfig{
 }
 
 // binaryPayload returns pseudo-random bytes. This is the codec's fast path:
-// random data holds roughly one line break every 256 bytes and no leading dots,
-// so neither stuffing nor unstuffing is ever exercised.
+// random data holds roughly one line break every 256 bytes and only few lines
+// starting with a dot, so stuffing and unstuffing are rare.
 func binaryPayload(size int) []byte {
 	rng := rand.New(rand.NewPCG(1, 0x5eed))
 
@@ -171,12 +171,12 @@ type sourceConfig struct {
 
 var sourceConfigs = []sourceConfig{
 	{
-		name: "MinimalReader",
-		new:  func(data []byte) io.Reader { return bytes.NewReader(data) },
+		name: "MinimalReader", // only io.Reader, as in the mailer benchmarks
+		new:  func(data []byte) io.Reader { return tester.NewBuffer(data) },
 	},
 	{
 		name: "BufferReader",
-		new:  func(data []byte) io.Reader { return tester.NewBuffer(data) },
+		new:  func(data []byte) io.Reader { return bytes.NewReader(data) },
 	},
 }
 
@@ -245,7 +245,7 @@ var directionConfigs = []directionConfig{
 
 // BenchmarkDot benchmarks both directions of the dot codec against every
 // payload, source and implementation. The configs are nested as sub-benchmarks,
-// so names are paths, e.g. BenchmarkDot/Read/Text/BytesReader/Fork, and can be
+// so names are paths, e.g. BenchmarkDot/Read/Text/BufferReader/Fork, and can be
 // filtered with -bench 'Dot/Read/Text/.*/Fork'.
 //
 // Upstream and Fork sit innermost so the two implementations appear on adjacent

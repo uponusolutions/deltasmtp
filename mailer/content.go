@@ -1,6 +1,7 @@
 package mailer
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -21,17 +22,26 @@ func open[M Message](msg M) (content, error) {
 	case []byte:
 		return content{data: m}, nil
 	case func() io.Reader:
-		return content{r: m()}, nil
+		if r := m(); r != nil {
+			return content{r: r}, nil
+		}
 	case func() (io.ReadCloser, error):
 		r, err := m()
 		if err != nil {
 			return content{}, fmt.Errorf("mailer: open message: %w", err)
 		}
-		return content{r: r}, nil
+		if r != nil {
+			return content{r: r}, nil
+		}
 	default:
 		panic("unreachable")
 	}
+	// Without the check it would be sent as an empty message.
+	return content{}, errNilReader
 }
+
+// errNilReader is returned for a message function returning a nil reader.
+var errNilReader = errors.New("mailer: the message function returned a nil reader")
 
 // size returns the size of the message, 0 if unknown.
 func (m content) size() int {

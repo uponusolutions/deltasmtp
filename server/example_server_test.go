@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log"
 	"time"
@@ -15,12 +14,12 @@ import (
 // The Backend implements SMTP server methods.
 type Backend struct{}
 
-// NewSession is called after client greeting (EHLO, HELO).
+// NewSession is called once per connection, before the server's greeting.
 func (*Backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
 	return ctx, &Session{}, nil
 }
 
-// A Session is returned after successful login.
+// A Session holds the state of one connection.
 type Session struct {
 	auth bool
 }
@@ -35,7 +34,7 @@ func (*Session) AuthMechanisms(_ context.Context) []string {
 func (s *Session) Auth(_ context.Context, _ string) (sasl.Server, error) {
 	return sasl.NewPlainServer(func(_, username, password string) error {
 		if username != "username" || password != "password" {
-			return errors.New("Invalid username or password")
+			return deltasmtp.ErrAuthFailed // 535, a plain error would be a temporary 454
 		}
 		s.auth = true
 		return nil

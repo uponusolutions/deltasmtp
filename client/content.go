@@ -1,7 +1,6 @@
 package client
 
 import (
-	"errors"
 	"io"
 	"sync"
 
@@ -77,7 +76,14 @@ func (d *ContentCloser) writable() error {
 	if d.closed {
 		return ErrContentClosed
 	}
-	if d.c.session.conn == nil {
+	return d.connected()
+}
+
+// connected returns ErrNotConnected if the connection of d is gone: closed, or
+// replaced by a new one (the writers of the client are shared, d would write
+// into it). So it is once a following message started on the connection.
+func (d *ContentCloser) connected() error {
+	if d.c.session.conn == nil || d.c.content != d {
 		return ErrNotConnected
 	}
 	return nil
@@ -92,19 +98,20 @@ func (d *ContentCloser) writeFailed(err error) {
 	}
 }
 
-// CloseWithResponse closes the data closer and returns code, msg.
+// CloseWithResponse finishes the message and returns the reply of the server
+// accepting it. A rejection is returned as *deltasmtp.StatusError.
 func (d *ContentCloser) CloseWithResponse() (*deltasmtp.Status, error) {
 	if d.closed {
-		return nil, errors.New("smtp: data writer closed twice")
+		return nil, ErrContentClosed
 	}
 	d.closed = true
 
 	// The writer is done with its buffer, even if closing failed or was skipped.
-	defer d.releaseChunkingBuffer()
+	defer d.release()
 
 	// e.g. closed after a malformed reply to a BDAT chunk
-	if d.c.session.conn == nil {
-		return nil, ErrNotConnected
+	if err := d.connected(); err != nil {
+		return nil, err
 	}
 
 	err := d.writer.Close()
@@ -125,12 +132,18 @@ func (d *ContentCloser) CloseWithResponse() (*deltasmtp.Status, error) {
 	return status, err
 }
 
-// releaseChunkingBuffer returns the buffer of the writer to chunkingBuffers.
-// The writer is discarded first, it must not write into a buffer in use elsewhere,
-// e.g. through Writer() if the writer was never closed.
-func (d *ContentCloser) releaseChunkingBuffer() {
+// release ends the message of the client and returns the buffer of the writer
+// to chunkingBuffers. The writer is discarded first, it must not write into a
+// buffer in use elsewhere, e.g. by a following message if the writer was never
+// closed. A following message may use the writer already, with its own buffer,
+// then it is left alone.
+func (d *ContentCloser) release() {
+	current := d.c.content == d
+	if current {
+		d.c.content = nil
+	}
 	if d.chunkingBuffer != nil {
-		if w, ok := d.writer.(*smtpwriter.BdatBuffered); ok {
+		if w, ok := d.writer.(*smtpwriter.BdatBuffered); ok && current {
 			w.Discard()
 		}
 		chunkingBuffers.Put(d.chunkingBuffer)
@@ -138,7 +151,7 @@ func (d *ContentCloser) releaseChunkingBuffer() {
 	}
 }
 
-// Close closes the data closer.
+// Close finishes the message like CloseWithResponse, without the reply.
 func (d *ContentCloser) Close() error {
 	_, err := d.CloseWithResponse()
 	return err
@@ -149,5 +162,6 @@ func (d *ContentCloser) Close() error {
 func (c *Client) newContentCloser(writer io.WriteCloser) *ContentCloser {
 	deadline.Set(c.session.conn, c.cfg.dataTimeout)
 	c.deadline.Reset()
-	return &ContentCloser{c: c, writer: writer}
+	c.content = &ContentCloser{c: c, writer: writer}
+	return c.content
 }

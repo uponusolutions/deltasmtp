@@ -104,6 +104,9 @@ func newMailer(addr string, opts []client.Option) *mailer.Mailer {
 		mailer.WithServerAddresses(addr),
 		mailer.WithSecurity(mailer.SecurityPlain),
 		mailer.WithBasic(opts...),
+		// ReuseConn sends every iteration on one connection, the default of 1000
+		// transactions would reconnect every 1000 iterations.
+		mailer.WithMaxTransactions(0),
 	)
 }
 
@@ -222,8 +225,8 @@ var connectionConfigs = []connectionConfig{
 
 // benchmarkServer runs every client, connection and reader config against one
 // server config. The configs are nested as sub-benchmarks so the resulting
-// names are paths, e.g. Large/Chunking/Pipelining/Reuse/BytesBuffer, which can
-// be filtered with -bench 'Large/Chunking/.*/Reuse'.
+// names are paths, e.g. Large/Chunking/Pipelining/ReuseConn/BufferReader, which
+// can be filtered with -bench 'Large/Chunking/.*/ReuseConn'.
 func benchmarkServer(b *testing.B, tc testcase, sc serverConfig) {
 	b.Helper()
 

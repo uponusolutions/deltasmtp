@@ -15,7 +15,7 @@ import (
 
 // RFC 3463: status-code = class "." subject "." detail, subject and detail have 1*3digit.
 func TestEnhancedCodeString(t *testing.T) {
-	assert.Empty(t, NoEnhancedCode.String())
+	assert.Empty(t, EnhancedCode{}.String())
 	assert.Equal(t, "2.0.0", EnhancedCode{2, 0, 0}.String())
 	assert.Equal(t, "5.7.26", EnhancedCode{5, 7, 26}.String())
 	assert.Equal(t, "4.123.999", EnhancedCode{4, 123, 999}.String())
@@ -55,7 +55,7 @@ func TestStatusWriteToWithoutBuffer(t *testing.T) {
 	assert.Equal(t, int64(sb.Len()), n)
 
 	sb.Reset()
-	n, err = NewStatusLines(354, NoEnhancedCode, []string{"a", "b"}).WriteTo(&sb)
+	n, err = NewStatusLines(354, EnhancedCode{}, []string{"a", "b"}).WriteTo(&sb)
 	require.NoError(t, err)
 	assert.Equal(t, "354-a\r\n354 b\r\n", sb.String())
 	assert.Equal(t, int64(sb.Len()), n)
@@ -107,4 +107,13 @@ func TestStatusCode(t *testing.T) {
 	assert.Equal(t, 0, StatusCode(io.EOF))
 	assert.Equal(t, 550, StatusCode(st.Err()))
 	assert.Equal(t, 550, StatusCode(fmt.Errorf("wrapped: %w", st.Err())))
+}
+
+// A CR or LF in a line would inject a reply line, it is written as space.
+func TestStatusWriteToNoLineInjection(t *testing.T) {
+	var out bytes.Buffer
+	s := NewStatus(250, EnhancedCode{2, 0, 0}, "OK: queued as id\r\n250 2.0.0 forged\nx\ry")
+	_, err := s.WriteTo(&out)
+	require.NoError(t, err)
+	assert.Equal(t, "250 2.0.0 OK: queued as id  250 2.0.0 forged x y\r\n", out.String())
 }

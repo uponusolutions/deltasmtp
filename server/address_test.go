@@ -72,11 +72,7 @@ func TestServer_AddressValidator(t *testing.T) {
 		return nil
 	}
 
-	be, s, c, scanner := testServerAuthenticated(t, nil, server.WithAddressValidator(validator))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithAddressValidator(validator))
 
 	// MAIL: plain errors, custom statuses and positive statuses all reject.
 	expect(t, c, scanner, "MAIL FROM:<bad@example.org>", "553 5.1.7 ")
@@ -93,7 +89,7 @@ func TestServer_AddressValidator(t *testing.T) {
 	expect(t, c, scanner, "MAIL FROM:<alice@example.org>", "250 ")
 	expect(t, c, scanner, "RCPT TO:<bad@example.org>", "553 5.1.3 ")
 	expect(t, c, scanner, "RCPT TO:<custom@example.org>", "550 5.7.1 ")
-	expect(t, c, scanner, "DATA", "502 5.5.1 ")
+	expect(t, c, scanner, "DATA", "554 5.5.1 ")
 	expect(t, c, scanner, "RCPT TO:<bob@example.org>", "250 ")
 
 	// VRFY
@@ -116,11 +112,7 @@ func TestServer_AddressValidator(t *testing.T) {
 
 // UTF8Clean is the default address validator.
 func TestServer_DefaultAddressValidator(t *testing.T) {
-	_, s, c, scanner := testServerAuthenticated(t, nil, server.WithEnableSMTPUTF8(true))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
+	_, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableSMTPUTF8(true))
 
 	rlo := string(rune(0x202E))
 	expect(t, c, scanner, "MAIL FROM:<a"+rlo+"b@example.org> SMTPUTF8", "553 5.1.7 ")
@@ -132,14 +124,10 @@ func TestServer_DefaultAddressValidator(t *testing.T) {
 
 // With the address validator disabled everything the parser accepts is passed on.
 func TestServer_AddressValidatorDisabled(t *testing.T) {
-	be, s, c, scanner := testServerAuthenticated(t, nil,
+	be, _, c, scanner := testServerAuthenticated(t, nil,
 		server.WithEnableSMTPUTF8(true),
 		server.WithAddressValidator(nil),
 	)
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
 
 	rlo := string(rune(0x202E))
 	expect(t, c, scanner, "MAIL FROM:<a"+rlo+"b@example.org> SMTPUTF8", "250 ")
