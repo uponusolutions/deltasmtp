@@ -20,7 +20,8 @@ import (
 */
 
 const (
-	regexpBATV = "^(?:(?:prvs|msprvs1)=[^=]+=|btv1==[^=]+==)([^@]+@(?:[^@]+))$"
+	// The prefixes are case-insensitive, some MTAs send PRVS=.
+	regexpBATV = "^(?i:(?:prvs|msprvs1)=[^=]+=|btv1==[^=]+==)([^@]+@(?:[^@]+))$"
 	regexpSRS  = "^([^+]+)\\+SRS=[^=]+=[^=]+=[^=]+=[^@]+@([^@]+)$"
 )
 

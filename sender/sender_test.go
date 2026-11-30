@@ -31,6 +31,14 @@ func TestParseBATV(t *testing.T) {
 			"btv1==TAG==USER@example.com",
 			"USER@example.com",
 		},
+		{
+			"PRVS=1940025abc=tester@internal.com",
+			"tester@internal.com",
+		},
+		{
+			"BTV1==TAG==USER@example.com",
+			"USER@example.com",
+		},
 	}
 
 	for _, tc := range testCases {

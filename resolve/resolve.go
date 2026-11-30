@@ -111,6 +111,9 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 			res.addError(rcpt, fmt.Errorf("%w in %s", ErrNoDomain, rcpt))
 			continue
 		}
+		// Domains are case-insensitive (RFC 5321 section 2.4), one lookup per
+		// domain. ToLower doesn't allocate for a lower case domain.
+		domain = strings.ToLower(domain)
 
 		c, ok := domainToServer[domain]
 		if ok {

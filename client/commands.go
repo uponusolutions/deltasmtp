@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/uponusolutions/deltasmtp"
@@ -27,7 +28,8 @@ func (c *Client) ChunkingActive() bool {
 //
 // A rejection of the server is a *deltasmtp.StatusError.
 func (c *Client) Verify(addr string, opts *deltasmtp.VrfyOptions) error {
-	if err := validateLine(addr); err != nil {
+	// addr is sent as it is, maybe in angle brackets.
+	if err := validatePath(strings.TrimSuffix(strings.TrimPrefix(addr, "<"), ">")); err != nil {
 		return err
 	}
 
@@ -57,10 +59,12 @@ func (c *Client) VerifyResponse() error {
 //
 // If opts is not nil, MAIL arguments provided in the structure will be added
 // to the command. Handling of unsupported options depends on the extension.
+// An address longer than RFC 5321 section 4.5.3.1 allows (local-part 64, path
+// 256 octets) is refused (ErrRefused) without sending anything.
 //
 // If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
-	if err := validateLine(from); err != nil {
+	if err := validatePath(from); err != nil {
 		return err
 	}
 	if opts == nil {
@@ -204,10 +208,12 @@ func (c *Client) MailResponse() error {
 //
 // If opts is not nil, RCPT arguments provided in the structure will be added
 // to the command. Handling of unsupported options depends on the extension.
+// An address longer than RFC 5321 section 4.5.3.1 allows (local-part 64, path
+// 256 octets) is refused (ErrRefused) without sending anything.
 //
 // If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Rcpt(to string, opts *deltasmtp.RcptOptions) error {
-	if err := validateLine(to); err != nil {
+	if err := validatePath(to); err != nil {
 		return err
 	}
 	sb := c.cmdBuffer()

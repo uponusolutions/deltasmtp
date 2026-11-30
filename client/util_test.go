@@ -1,6 +1,7 @@
 package client
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,5 +34,27 @@ func TestEncodeUTF8Addr(t *testing.T) {
 	} {
 		require.Equal(t, tc.unitext, encodeUTF8AddrUnitext(tc.in), tc.in)
 		require.Equal(t, tc.xtext, encodeUTF8AddrXtext(tc.in), tc.in)
+	}
+}
+
+// Paths longer than RFC 5321 section 4.5.3.1 allows are refused before they
+// are sent, the server would reject them with 501 Path too long.
+func TestValidatePath(t *testing.T) {
+	domain := func(n int) string { return strings.Repeat("d", n-len(".org")) + ".org" }
+	for _, ok := range []string{
+		"", // the null reverse-path
+		strings.Repeat("l", 64) + "@example.org",
+		`"` + strings.Repeat("l", 61) + ` "@example.org`, // 64 octets with the quotes
+		"l@" + domain(252), // 254 octets
+	} {
+		require.NoError(t, validatePath(ok), ok)
+	}
+	for _, long := range []string{
+		strings.Repeat("l", 65) + "@example.org",
+		`"` + strings.Repeat("l", 62) + ` "@example.org`,
+		"l@" + domain(253),
+		"a\r@example.org", // CR, see validateLine
+	} {
+		require.ErrorIs(t, validatePath(long), ErrRefused, long)
 	}
 }

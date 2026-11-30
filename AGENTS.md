@@ -29,6 +29,16 @@ Deliberate choices, don't report them as RFC issues or change them:
   message: raw UTF-8 in a header needs it too (RFC 6532), and a reader can't be
   checked without buffering it.
 
+## API design decisions
+
+Deliberate choices, don't propose changing them:
+
+- `Mailer.SendAdvanced` takes the recipients and their options as parallel
+  slices (`rcpts []string`, `rcptsOptions []*deltasmtp.RcptOptions`), not as a
+  `[]Recipient`. `Response.Rcpts` and `Failure.Rcpts` share the caller's
+  `[]string` without copying; a struct slice would cost an allocation per
+  transaction for them and one more in `Send` to convert its `[]string`.
+
 ## Releases
 
 - There is no `CHANGELOG.md`: changes are documented in the GitHub releases.

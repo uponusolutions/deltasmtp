@@ -13,6 +13,24 @@ func validateLine(line string) error {
 	return nil
 }
 
+// validatePath refuses a mailbox the server rejects with 501 Path too long (RFC
+// 5321 section 4.5.3.1): a local-part over 64 octets or a path over 256, the
+// angle brackets included. It is measured as given, a quoted local-part with
+// its quotes.
+func validatePath(mailbox string) error {
+	if err := validateLine(mailbox); err != nil {
+		return err
+	}
+	local, _, found := strings.CutLast(mailbox, "@")
+	if !found {
+		local = mailbox
+	}
+	if len(local) > 64 || len(mailbox) > 256-len("<>") {
+		return refusedError("smtp: path too long (RFC 5321 section 4.5.3.1)")
+	}
+	return nil
+}
+
 // encodeXtext encodes raw string to the xtext form in RFC 3461. xtext escapes
 // octets, a non-ASCII character is escaped byte by byte ("ä" is "+C3+A4").
 func encodeXtext(raw string) string {

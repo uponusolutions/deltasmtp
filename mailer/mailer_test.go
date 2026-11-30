@@ -504,3 +504,12 @@ func unpack(res Report) (*deltasmtp.Status, deltasmtp.Failures) {
 	}
 	return res.Responses[len(res.Responses)-1].Status, res.Failures
 }
+
+// SendAdvanced refuses more recipient options than recipients before
+// connecting: the slices are parallel, the options wouldn't match.
+func TestSendAdvancedTooManyOptions(t *testing.T) {
+	c := New() // no server address, it must not connect
+	_, err := c.SendAdvanced(t.Context(), "a@example.org", deltasmtp.MailOptions{}, []string{"b@example.org"},
+		[]*deltasmtp.RcptOptions{nil, nil}, "Subject: x\r\n\r\nx\r\n")
+	require.EqualError(t, err, "more recipient options than recipients")
+}

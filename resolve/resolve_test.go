@@ -188,6 +188,17 @@ func TestRecipientsDNSError(t *testing.T) {
 	require.True(t, res.Failures[0].Temporary())
 }
 
+// Domains are case-insensitive: recipients of one domain in different cases
+// share its lookup and its failure.
+func TestRecipientsDomainCase(t *testing.T) {
+	res, err := New(testDNS).Recipients(t.Context(), []string{"a@A.local", "b@a.LOCAL", "c@Y.local", "d@y.local"})
+	require.ErrorIs(t, err, errReal)
+	want := Server{Addresses: [][]string{{"smtpa.local:25"}}, Rcpts: []string{"a@A.local", "b@a.LOCAL"}}
+	require.Equal(t, []Server{want}, res.Servers)
+	require.Len(t, res.Failures, 1)
+	require.Equal(t, []string{"c@Y.local", "d@y.local"}, res.Failures[0].Rcpts)
+}
+
 // net.Resolver returns the valid MX records together with an error if some are
 // malformed, the valid ones are used.
 func TestLookupMalformedRecords(t *testing.T) {

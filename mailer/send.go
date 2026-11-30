@@ -56,7 +56,8 @@ func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []strin
 }
 
 // SendAdvanced sends msg from from to rcpts, rcptsOptions[i] applies to rcpts[i].
-// It fails with ErrVerifying while a Verifier of c is active.
+// rcptsOptions may be shorter than rcpts (the missing ones are nil), a longer
+// one is an error. It fails with ErrVerifying while a Verifier of c is active.
 //
 // It uses the connection of c or opens one, also once the connection reached RFC 9422
 // MAILMAX (otherwise WithMaxTransactions) or the server rejects MAIL with 421 after
@@ -84,6 +85,11 @@ func (c *Mailer) SendAdvanced[M Message](
 ) (res Report, err error) {
 	if len(rcpts) < 1 {
 		return res, errors.New("no recipients")
+	}
+	if len(rcptsOptions) > len(rcpts) {
+		// Parallel slices, a longer one is a mistake of the caller: the
+		// options would apply to the wrong recipients.
+		return res, errors.New("more recipient options than recipients")
 	}
 	if c.verifying {
 		return res.fail(rcpts, nil, ErrVerifying)
