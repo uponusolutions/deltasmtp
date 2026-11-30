@@ -165,37 +165,39 @@
 				
 				<option value="file30">github.com/uponusolutions/deltasmtp/server/backend.go (100.0%)</option>
 				
-				<option value="file31">github.com/uponusolutions/deltasmtp/server/conn.go (92.2%)</option>
+				<option value="file31">github.com/uponusolutions/deltasmtp/server/base_session.go (100.0%)</option>
 				
-				<option value="file32">github.com/uponusolutions/deltasmtp/server/conn_auth.go (82.6%)</option>
+				<option value="file32">github.com/uponusolutions/deltasmtp/server/conn.go (92.7%)</option>
 				
-				<option value="file33">github.com/uponusolutions/deltasmtp/server/conn_data.go (91.3%)</option>
+				<option value="file33">github.com/uponusolutions/deltasmtp/server/conn_auth.go (82.6%)</option>
 				
-				<option value="file34">github.com/uponusolutions/deltasmtp/server/conn_envelope.go (87.1%)</option>
+				<option value="file34">github.com/uponusolutions/deltasmtp/server/conn_data.go (91.3%)</option>
 				
-				<option value="file35">github.com/uponusolutions/deltasmtp/server/conn_hello.go (91.2%)</option>
+				<option value="file35">github.com/uponusolutions/deltasmtp/server/conn_envelope.go (87.1%)</option>
 				
-				<option value="file36">github.com/uponusolutions/deltasmtp/server/conn_tls.go (71.4%)</option>
+				<option value="file36">github.com/uponusolutions/deltasmtp/server/conn_hello.go (91.2%)</option>
 				
-				<option value="file37">github.com/uponusolutions/deltasmtp/server/encode.go (80.6%)</option>
+				<option value="file37">github.com/uponusolutions/deltasmtp/server/conn_tls.go (71.4%)</option>
 				
-				<option value="file38">github.com/uponusolutions/deltasmtp/server/server.go (92.8%)</option>
+				<option value="file38">github.com/uponusolutions/deltasmtp/server/encode.go (80.6%)</option>
 				
-				<option value="file39">github.com/uponusolutions/deltasmtp/server/server_options.go (90.9%)</option>
+				<option value="file39">github.com/uponusolutions/deltasmtp/server/server.go (92.8%)</option>
 				
-				<option value="file40">github.com/uponusolutions/deltasmtp/status.go (95.5%)</option>
+				<option value="file40">github.com/uponusolutions/deltasmtp/server/server_options.go (90.9%)</option>
 				
-				<option value="file41">github.com/uponusolutions/deltasmtp/tester/buffer.go (91.7%)</option>
+				<option value="file41">github.com/uponusolutions/deltasmtp/status.go (95.5%)</option>
 				
-				<option value="file42">github.com/uponusolutions/deltasmtp/tester/cert.go (83.3%)</option>
+				<option value="file42">github.com/uponusolutions/deltasmtp/tester/buffer.go (91.7%)</option>
 				
-				<option value="file43">github.com/uponusolutions/deltasmtp/tester/faker.go (60.0%)</option>
+				<option value="file43">github.com/uponusolutions/deltasmtp/tester/cert.go (83.3%)</option>
 				
-				<option value="file44">github.com/uponusolutions/deltasmtp/tester/fakeserver.go (96.7%)</option>
+				<option value="file44">github.com/uponusolutions/deltasmtp/tester/faker.go (60.0%)</option>
 				
-				<option value="file45">github.com/uponusolutions/deltasmtp/tester/mail.go (100.0%)</option>
+				<option value="file45">github.com/uponusolutions/deltasmtp/tester/fakeserver.go (96.7%)</option>
 				
-				<option value="file46">github.com/uponusolutions/deltasmtp/tester/testserver/server.go (91.4%)</option>
+				<option value="file46">github.com/uponusolutions/deltasmtp/tester/mail.go (100.0%)</option>
+				
+				<option value="file47">github.com/uponusolutions/deltasmtp/tester/testserver/server.go (91.4%)</option>
 				
 				</select>
 			</div>
@@ -1636,9 +1638,9 @@ var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {
         <span class="cov3" title="15">if b, ok := copyBuffers.Get().(*[]byte); ok </span>{
-                <span class="cov2" title="7">return b
+                <span class="cov3" title="9">return b
 </span>        }
-        <span class="cov3" title="8">b := make([]byte, 32&lt;&lt;10)
+        <span class="cov2" title="6">b := make([]byte, 32&lt;&lt;10)
         return &amp;b</span>
 }
 
@@ -1646,9 +1648,9 @@ func getCopyBuffer() *[]byte {
 // or a new one. A pooled buffer that is too small is left to the GC.
 func getChunkingBuffer(size int) *[]byte {
         <span class="cov3" title="17">if b, ok := chunkingBuffers.Get().(*[]byte); ok &amp;&amp; cap(*b) &gt;= size </span>{
-                <span class="cov3" title="11">return b
+                <span class="cov3" title="12">return b
 </span>        }
-        <span class="cov2" title="6">b := make([]byte, size)
+        <span class="cov2" title="5">b := make([]byte, size)
         return &amp;b</span>
 }
 
@@ -2456,7 +2458,7 @@ import (
 
 // Set sets the read and write deadline of conn to now plus timeout.
 func Set(conn net.Conn, timeout time.Duration) {
-        <span class="cov6" title="3928">_ = conn.SetDeadline(at(timeout))
+        <span class="cov6" title="3929">_ = conn.SetDeadline(at(timeout))
 </span>}
 
 // SetWrite sets the write deadline of conn to now plus timeout.
@@ -2474,27 +2476,27 @@ type Renewer struct {
 }
 
 // Reset makes the next renewal set the deadline.
-func (r *Renewer) Reset() { <span class="cov6" title="5676">r.next = time.Time{} }</span>
+func (r *Renewer) Reset() { <span class="cov6" title="5677">r.next = time.Time{} }</span>
 
 // Set renews the read and write deadline of conn.
 func (r *Renewer) Set(conn net.Conn, timeout time.Duration) {
-        <span class="cov10" title="1185918">if timeout &lt;= 0 </span>{
+        <span class="cov10" title="1185616">if timeout &lt;= 0 </span>{
                 <span class="cov3" title="38">_ = conn.SetDeadline(time.Time{})
                 return
 </span>        }
-        <span class="cov9" title="1185880">now := time.Now()
+        <span class="cov9" title="1185578">now := time.Now()
         if now.Before(r.next) </span>{
-                <span class="cov9" title="1177506">return
+                <span class="cov9" title="1177199">return
 </span>        }
-        <span class="cov6" title="8374">r.next = now.Add(timeout / 4)
+        <span class="cov6" title="8379">r.next = now.Add(timeout / 4)
         _ = conn.SetDeadline(now.Add(timeout + timeout/4))</span>
 }
 
 func at(timeout time.Duration) time.Time {
-        <span class="cov6" title="3950">if timeout &lt;= 0 </span>{
+        <span class="cov6" title="3951">if timeout &lt;= 0 </span>{
                 <span class="cov1" title="4">return time.Time{}
 </span>        }
-        <span class="cov6" title="3946">return time.Now().Add(timeout)</span>
+        <span class="cov6" title="3947">return time.Now().Add(timeout)</span>
 }
 </pre>
 		
@@ -2513,25 +2515,25 @@ import (
 
 // CutPrefixFold is a version of strings.CutPrefix which is case-insensitive.
 func CutPrefixFold(s, prefix string) (string, bool) {
-        <span class="cov8" title="509829">if len(s) &lt; len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) </span>{
-                <span class="cov7" title="254333">return "", false
+        <span class="cov8" title="509834">if len(s) &lt; len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) </span>{
+                <span class="cov7" title="254334">return "", false
 </span>        }
-        <span class="cov7" title="255496">return s[len(prefix):], true</span>
+        <span class="cov7" title="255500">return s[len(prefix):], true</span>
 }
 
 // Cmd parses a line and returns the command, argument or an error.
 // Command is converted to upper case.
 func Cmd(line string) (cmd string, arg string, err error) {
-        <span class="cov8" title="323147">line = strings.TrimRight(line, "\r\n")
+        <span class="cov8" title="322989">line = strings.TrimRight(line, "\r\n")
 </span>
-        <span class="cov8" title="323147">l := len(line)
+        <span class="cov8" title="322989">l := len(line)
         switch </span>{
         case l == 0:
                 <span class="cov0" title="0">return "", "", nil</span>
         case l &lt; 4:
                 <span class="cov1" title="2">return "", "", fmt.Errorf("command too short: %q", line)</span>
         case l == 4:
-                <span class="cov7" title="66118">return strings.ToUpper(line), "", nil</span>
+                <span class="cov7" title="65951">return strings.ToUpper(line), "", nil</span>
         case l == 5:
                 // Too long to be only command, too short to have args
                 <span class="cov1" title="1">return "", "", fmt.Errorf("mangled command: %q", line)</span>
@@ -2542,12 +2544,12 @@ func Cmd(line string) (cmd string, arg string, err error) {
         }
 
         // If we made it here, command is long enough to have args
-        <span class="cov7" title="256920">if line[4] != ' ' </span>{
+        <span class="cov7" title="256929">if line[4] != ' ' </span>{
                 // There wasn't a space after the command?
                 <span class="cov1" title="1">return "", "", fmt.Errorf("mangled command: %q", line)
 </span>        }
 
-        <span class="cov7" title="256919">return strings.ToUpper(line[0:4]), strings.TrimSpace(line[5:]), nil</span>
+        <span class="cov7" title="256928">return strings.ToUpper(line[0:4]), strings.TrimSpace(line[5:]), nil</span>
 }
 
 // Arg is a single ESMTP argument (e.g. SIZE=1024) with an uppercased key.
@@ -2565,8 +2567,8 @@ type Arg struct {
 // The pairs are appended to args. A caller passing a slice of an array on its
 // stack, e.g. buf[:0] of a [8]Arg, parses the usual arguments without allocating.
 func Args(args []Arg, s string) ([]Arg, error) {
-        <span class="cov7" title="255354">if len(s) == 0 </span>{
-                <span class="cov7" title="254351">return args, nil
+        <span class="cov7" title="255359">if len(s) == 0 </span>{
+                <span class="cov7" title="254356">return args, nil
 </span>        }
 
         // Only a space is an allowed separator, strings.Fields would accept all Unicode whitespace.
@@ -2585,11 +2587,11 @@ func Args(args []Arg, s string) ([]Arg, error) {
 
 // HelloArgument parses helo argument
 func HelloArgument(arg string) (string, error) {
-        <span class="cov4" title="748">domain, _, _ := strings.Cut(arg, " ")
+        <span class="cov4" title="752">domain, _, _ := strings.Cut(arg, " ")
         if domain == "" </span>{
                 <span class="cov0" title="0">return "", errors.New("invalid domain")
 </span>        }
-        <span class="cov4" title="748">return domain, nil</span>
+        <span class="cov4" title="752">return domain, nil</span>
 }
 
 // Parser parses command arguments defined in RFC 5321 section 4.1.2.
@@ -2598,44 +2600,44 @@ type Parser struct {
 }
 
 func (p *Parser) peekByte() (byte, bool) {
-        <span class="cov9" title="2299654">if len(p.S) == 0 </span>{
+        <span class="cov9" title="2299699">if len(p.S) == 0 </span>{
                 <span class="cov3" title="87">return 0, false
 </span>        }
-        <span class="cov9" title="2299567">return p.S[0], true</span>
+        <span class="cov9" title="2299612">return p.S[0], true</span>
 }
 
 func (p *Parser) readByte() (byte, bool) {
-        <span class="cov8" title="766568">ch, ok := p.peekByte()
+        <span class="cov8" title="766583">ch, ok := p.peekByte()
         if ok </span>{
-                <span class="cov8" title="766567">p.S = p.S[1:]
+                <span class="cov8" title="766582">p.S = p.S[1:]
 </span>        }
-        <span class="cov8" title="766568">return ch, ok</span>
+        <span class="cov8" title="766583">return ch, ok</span>
 }
 
 func (p *Parser) acceptByte(ch byte) bool {
-        <span class="cov8" title="1277642">got, ok := p.peekByte()
+        <span class="cov8" title="1277667">got, ok := p.peekByte()
         if !ok || got != ch </span>{
-                <span class="cov8" title="511267">return false
+                <span class="cov8" title="511277">return false
 </span>        }
-        <span class="cov8" title="766375">p.readByte()
+        <span class="cov8" title="766390">p.readByte()
         return true</span>
 }
 
 func (p *Parser) expectByte(ch byte) error {
-        <span class="cov8" title="510951">if !p.acceptByte(ch) </span>{
+        <span class="cov8" title="510961">if !p.acceptByte(ch) </span>{
                 <span class="cov3" title="103">if len(p.S) == 0 </span>{
                         <span class="cov3" title="80">return fmt.Errorf("expected '%v', got EOF", string(ch))
 </span>                }
                 <span class="cov2" title="23">return fmt.Errorf("expected '%v', got '%v'", string(ch), string(p.S[0]))</span>
         }
-        <span class="cov8" title="510848">return nil</span>
+        <span class="cov8" title="510858">return nil</span>
 }
 
 // ReversePath parses a Reverse-path (RFC 5321 section 4.1.2):
 //
 //        Reverse-path = Path / "&lt;&gt;"
 func (p *Parser) ReversePath() (string, error) {
-        <span class="cov4" title="1174">if after, ok := strings.CutPrefix(p.S, "&lt;&gt;"); ok </span>{
+        <span class="cov4" title="1177">if after, ok := strings.CutPrefix(p.S, "&lt;&gt;"); ok </span>{
                 <span class="cov2" title="6">if after != "" &amp;&amp; after[0] != ' ' </span>{
                         <span class="cov1" title="1">return "", fmt.Errorf("unexpected %q after null reverse-path", after[0])
 </span>                }
@@ -2643,7 +2645,7 @@ func (p *Parser) ReversePath() (string, error) {
                 <span class="cov1" title="5">p.S, _ = strings.CutPrefix(after, " ")
                 return "", nil</span>
         }
-        <span class="cov4" title="1168">return p.Path()</span>
+        <span class="cov4" title="1171">return p.Path()</span>
 }
 
 // Path parses a Path (RFC 5321 section 4.1.2):
@@ -2657,30 +2659,30 @@ func (p *Parser) ReversePath() (string, error) {
 //
 // The returned mailbox is in canonical form, see Mailbox.
 func (p *Parser) Path() (string, error) {
-        <span class="cov7" title="255595">hasBracket := p.acceptByte('&lt;')
+        <span class="cov7" title="255600">hasBracket := p.acceptByte('&lt;')
         if hasBracket &amp;&amp; p.acceptByte('@') </span>{
                 <span class="cov2" title="6">if err := p.adl(); err != nil </span>{
                         <span class="cov1" title="4">return "", fmt.Errorf("in a-d-l: %w", err)
 </span>                }
         }
-        <span class="cov7" title="255591">mbox, err := p.Mailbox()
+        <span class="cov7" title="255596">mbox, err := p.Mailbox()
         if err != nil </span>{
                 <span class="cov3" title="168">return "", fmt.Errorf("in mailbox: %w", err)
 </span>        }
-        <span class="cov7" title="255423">if hasBracket </span>{
-                <span class="cov7" title="255408">if err := p.expectByte('&gt;'); err != nil </span>{
+        <span class="cov7" title="255428">if hasBracket </span>{
+                <span class="cov7" title="255413">if err := p.expectByte('&gt;'); err != nil </span>{
                         <span class="cov2" title="7">return "", err
 </span>                }
         }
 
-        <span class="cov7" title="255416">if p.S != "" &amp;&amp; p.S[0] != ' ' </span>{
+        <span class="cov7" title="255421">if p.S != "" &amp;&amp; p.S[0] != ' ' </span>{
                 <span class="cov1" title="5">return "", fmt.Errorf("unexpected %q after path", p.S[0])
 </span>        }
 
         // remove the separator after the path
-        <span class="cov7" title="255411">p.S, _ = strings.CutPrefix(p.S, " ")
+        <span class="cov7" title="255416">p.S, _ = strings.CutPrefix(p.S, " ")
 </span>
-        <span class="cov7" title="255411">return mbox, nil</span>
+        <span class="cov7" title="255416">return mbox, nil</span>
 }
 
 // Postmaster is the reserved recipient without domain every SMTP server must
@@ -2694,11 +2696,11 @@ const Postmaster = "Postmaster"
 // The reserved "&lt;Postmaster&gt;" (case-insensitive) is returned as Postmaster,
 // anything else is parsed by Path.
 func (p *Parser) ForwardPath() (string, error) {
-        <span class="cov7" title="254339">if rest, ok := CutPrefixFold(p.S, "&lt;"+Postmaster+"&gt;"); ok &amp;&amp; (rest == "" || rest[0] == ' ') </span>{
+        <span class="cov7" title="254340">if rest, ok := CutPrefixFold(p.S, "&lt;"+Postmaster+"&gt;"); ok &amp;&amp; (rest == "" || rest[0] == ' ') </span>{
                 <span class="cov1" title="5">p.S, _ = strings.CutPrefix(rest, " ")
                 return Postmaster, nil
 </span>        }
-        <span class="cov7" title="254334">return p.Path()</span>
+        <span class="cov7" title="254335">return p.Path()</span>
 }
 
 // adl parses the remainder of an A-d-l (the leading '@' has been consumed)
@@ -2733,24 +2735,24 @@ func (p *Parser) adl() error {
 // always quoted, and an unquoted local-part never contains '@', '"', '&lt;', '&gt;'
 // or whitespace.
 func (p *Parser) Mailbox() (string, error) {
-        <span class="cov7" title="255595">mbox := p.S
+        <span class="cov7" title="255600">mbox := p.S
         localPart, err := p.localPart()
         if err != nil </span>{
                 <span class="cov3" title="58">return "", fmt.Errorf("in local-part: %w", err)
 </span>        }
 
-        <span class="cov7" title="255537">if err := p.expectByte('@'); err != nil </span>{
+        <span class="cov7" title="255542">if err := p.expectByte('@'); err != nil </span>{
                 <span class="cov3" title="93">return "", err
 </span>        }
 
-        <span class="cov7" title="255444">var domain string
+        <span class="cov7" title="255449">var domain string
         if ch, _ := p.peekByte(); ch == '[' </span>{
                 <span class="cov2" title="14">domain, err = p.addressLiteral()
                 if err != nil </span>{
                         <span class="cov2" title="10">return "", fmt.Errorf("in address-literal: %w", err)
 </span>                }
         } else {
-                <span class="cov7" title="255430">domain, err = p.domain()
+                <span class="cov7" title="255435">domain, err = p.domain()
                 if err != nil </span>{
                         <span class="cov2" title="7">return "", fmt.Errorf("in domain: %w", err)
 </span>                }
@@ -2758,10 +2760,10 @@ func (p *Parser) Mailbox() (string, error) {
 
         // Usually the parsed text is in canonical form already, it is returned as
         // it is instead of being put together again.
-        <span class="cov7" title="255427">parsed := mbox[:len(mbox)-len(p.S)]
+        <span class="cov7" title="255432">parsed := mbox[:len(mbox)-len(p.S)]
         if len(parsed) == len(localPart)+1+len(domain) &amp;&amp; parsed[len(localPart)] == '@' &amp;&amp;
                 strings.HasPrefix(parsed, localPart) &amp;&amp; strings.HasSuffix(parsed, domain) </span>{
-                <span class="cov7" title="255421">return parsed, nil
+                <span class="cov7" title="255426">return parsed, nil
 </span>        }
 
         <span class="cov2" title="6">return localPart + "@" + domain, nil</span>
@@ -2769,12 +2771,12 @@ func (p *Parser) Mailbox() (string, error) {
 
 // localPart parses a Local-part and returns it in canonical form.
 func (p *Parser) localPart() (string, error) {
-        <span class="cov7" title="255595">if !p.acceptByte('"') </span>{
-                <span class="cov7" title="255571">s := p.dotString()
+        <span class="cov7" title="255600">if !p.acceptByte('"') </span>{
+                <span class="cov7" title="255576">s := p.dotString()
                 if !isDotString(s) </span>{
                         <span class="cov3" title="53">return "", errors.New("malformed dot-string")
 </span>                }
-                <span class="cov7" title="255518">return s, nil</span>
+                <span class="cov7" title="255523">return s, nil</span>
         }
 
         // Quoted-string   = DQUOTE *QcontentSMTP DQUOTE
@@ -2812,11 +2814,11 @@ func (p *Parser) localPart() (string, error) {
 
 // dotString consumes the longest run of atext and '.' characters.
 func (p *Parser) dotString() string {
-        <span class="cov7" title="255571">i := 0
+        <span class="cov7" title="255576">i := 0
         for i &lt; len(p.S) &amp;&amp; (p.S[i] == '.' || isAtext(p.S[i])) </span>{
-                <span class="cov8" title="1485514">i++
+                <span class="cov8" title="1485519">i++
 </span>        }
-        <span class="cov7" title="255571">s := p.S[:i]
+        <span class="cov7" title="255576">s := p.S[:i]
         p.S = p.S[i:]
         return s</span>
 }
@@ -2826,30 +2828,30 @@ func (p *Parser) dotString() string {
 //        Dot-string = Atom *("."  Atom)
 //        Atom       = 1*atext
 func isDotString(s string) bool {
-        <span class="cov7" title="255590">if s == "" || !utf8.ValidString(s) </span>{
+        <span class="cov7" title="255595">if s == "" || !utf8.ValidString(s) </span>{
                 <span class="cov3" title="50">return false
 </span>        }
-        <span class="cov7" title="255540">for atom := range strings.SplitSeq(s, ".") </span>{
-                <span class="cov7" title="255546">if atom == "" </span>{
+        <span class="cov7" title="255545">for atom := range strings.SplitSeq(s, ".") </span>{
+                <span class="cov7" title="255551">if atom == "" </span>{
                         <span class="cov1" title="5">return false
 </span>                }
-                <span class="cov7" title="255541">for i := range len(atom) </span>{
-                        <span class="cov8" title="1485559">if !isAtext(atom[i]) </span>{
+                <span class="cov7" title="255546">for i := range len(atom) </span>{
+                        <span class="cov8" title="1485564">if !isAtext(atom[i]) </span>{
                                 <span class="cov2" title="11">return false
 </span>                        }
                 }
         }
-        <span class="cov7" title="255524">return true</span>
+        <span class="cov7" title="255529">return true</span>
 }
 
 // isAtext reports whether ch is atext (RFC 5322 section 3.2.3), extended by
 // UTF8-non-ascii octets (RFC 6531 section 3.3).
 func isAtext(ch byte) bool {
-        <span class="cov9" title="3226556">switch </span>{
+        <span class="cov9" title="3226571">switch </span>{
         case 'a' &lt;= ch &amp;&amp; ch &lt;= 'z', 'A' &lt;= ch &amp;&amp; ch &lt;= 'Z', '0' &lt;= ch &amp;&amp; ch &lt;= '9', ch &gt;= 0x80:
-                <span class="cov9" title="2970997">return true</span>
+                <span class="cov9" title="2971007">return true</span>
         }
-        <span class="cov7" title="255559">return strings.IndexByte("!#$%&amp;'*+-/=?^_`{|}~", ch) &gt;= 0</span>
+        <span class="cov7" title="255564">return strings.IndexByte("!#$%&amp;'*+-/=?^_`{|}~", ch) &gt;= 0</span>
 }
 
 // quoteLocalPart returns content as a Quoted-string.
@@ -2873,29 +2875,29 @@ func quoteLocalPart(content string) string {
 //        Domain     = sub-domain *("." sub-domain)
 //        sub-domain = Let-dig [Ldh-str] / U-label
 func (p *Parser) domain() (string, error) {
-        <span class="cov7" title="255437">i := 0
+        <span class="cov7" title="255442">i := 0
         for i &lt; len(p.S) &amp;&amp; (p.S[i] == '.' || p.S[i] == '-' || isLetDig(p.S[i])) </span>{
-                <span class="cov9" title="3063070">i++
+                <span class="cov9" title="3063125">i++
 </span>        }
-        <span class="cov7" title="255437">d := p.S[:i]
+        <span class="cov7" title="255442">d := p.S[:i]
         if d == "" </span>{
                 <span class="cov1" title="2">return "", errors.New("domain is empty")
 </span>        }
-        <span class="cov7" title="255435">if !utf8.ValidString(d) </span>{
+        <span class="cov7" title="255440">if !utf8.ValidString(d) </span>{
                 <span class="cov1" title="1">return "", errors.New("invalid UTF-8 in domain")
 </span>        }
-        <span class="cov7" title="255434">for label := range strings.SplitSeq(d, ".") </span>{
-                <span class="cov8" title="510966">if label == "" || label[0] == '-' || label[len(label)-1] == '-' </span>{
+        <span class="cov7" title="255439">for label := range strings.SplitSeq(d, ".") </span>{
+                <span class="cov8" title="510976">if label == "" || label[0] == '-' || label[len(label)-1] == '-' </span>{
                         <span class="cov1" title="5">return "", fmt.Errorf("malformed domain %q", d)
 </span>                }
         }
-        <span class="cov7" title="255429">p.S = p.S[i:]
+        <span class="cov7" title="255434">p.S = p.S[i:]
         return d, nil</span>
 }
 
 // isLetDig reports whether ch is Let-dig, extended by UTF8-non-ascii octets.
 func isLetDig(ch byte) bool {
-        <span class="cov9" title="3062961">return 'a' &lt;= ch &amp;&amp; ch &lt;= 'z' || 'A' &lt;= ch &amp;&amp; ch &lt;= 'Z' || '0' &lt;= ch &amp;&amp; ch &lt;= '9' || ch &gt;= 0x80
+        <span class="cov9" title="3063016">return 'a' &lt;= ch &amp;&amp; ch &lt;= 'z' || 'A' &lt;= ch &amp;&amp; ch &lt;= 'Z' || '0' &lt;= ch &amp;&amp; ch &lt;= '9' || ch &gt;= 0x80
 </span>}
 
 // addressLiteral parses an address-literal (RFC 5321 section 4.1.3):
@@ -2958,12 +2960,12 @@ func isLdhStr(s string) bool {
 // IsASCII reports whether s only contains ASCII characters. Addresses
 // containing non-ASCII characters require SMTPUTF8 (RFC 6531).
 func IsASCII(s string) bool {
-        <span class="cov8" title="510716">for i := range len(s) </span>{
-                <span class="cov10" title="9603809">if s[i] &gt;= utf8.RuneSelf </span>{
+        <span class="cov8" title="510726">for i := range len(s) </span>{
+                <span class="cov10" title="9603939">if s[i] &gt;= utf8.RuneSelf </span>{
                         <span class="cov3" title="44">return false
 </span>                }
         }
-        <span class="cov8" title="510672">return true</span>
+        <span class="cov8" title="510682">return true</span>
 }
 
 // IsPrintableASCII checks if string contains only printable ascii.
@@ -3085,14 +3087,14 @@ func (d *Bdat) Reset(size int64, last bool, maxMessageBytes int64, input io.Read
 // backend reading on after an error (e.g. a malformed BDAT command, RSET or
 // QUIT instead of the next chunk) can't mistake it for the end of the message.
 func (d *Bdat) Read(b []byte) (int, error) {
-        <span class="cov10" title="337688">if d.err != nil </span>{
+        <span class="cov10" title="337579">if d.err != nil </span>{
                 <span class="cov3" title="28">return 0, d.err
 </span>        }
-        <span class="cov9" title="337660">n, err := d.read(b)
+        <span class="cov9" title="337551">n, err := d.read(b)
         if err != nil &amp;&amp; err != io.EOF </span>{ //nolint:errorlint // read returns io.EOF itself, unwrapped
                 <span class="cov3" title="34">d.err = err
 </span>        }
-        <span class="cov9" title="337660">return n, err</span>
+        <span class="cov9" title="337551">return n, err</span>
 }
 
 // Err returns the sticky error of Read, nil if there was none (io.EOF isn't
@@ -3102,7 +3104,7 @@ func (d *Bdat) Err() error {
 </span>}
 
 func (d *Bdat) read(b []byte) (int, error) {
-        <span class="cov9" title="337660">for d.size == 0 </span>{ // the next chunk, an empty one (BDAT 0) is skipped
+        <span class="cov9" title="337551">for d.size == 0 </span>{ // the next chunk, an empty one (BDAT 0) is skipped
                 <span class="cov5" title="988">if d.last </span>{
                         <span class="cov5" title="950">return 0, io.EOF
 </span>                }
@@ -3130,25 +3132,25 @@ func (d *Bdat) read(b []byte) (int, error) {
                 }
         }
 
-        <span class="cov9" title="336690">if d.maxMessageBytes &gt; 0 &amp;&amp; d.bytesReceived+d.size &gt; d.maxMessageBytes </span>{
+        <span class="cov9" title="336581">if d.maxMessageBytes &gt; 0 &amp;&amp; d.bytesReceived+d.size &gt; d.maxMessageBytes </span>{
                 <span class="cov2" title="9">return 0, deltasmtp.ErrDataTooLarge
 </span>        }
 
         // Never read beyond the chunk, without an io.LimitReader per chunk.
-        <span class="cov9" title="336681">if int64(len(b)) &gt; d.size </span>{
+        <span class="cov9" title="336572">if int64(len(b)) &gt; d.size </span>{
                 <span class="cov5" title="533">b = b[:d.size]
 </span>        }
 
-        <span class="cov9" title="336681">n, err := d.input.Read(b)
+        <span class="cov9" title="336572">n, err := d.input.Read(b)
         d.bytesReceived += int64(n)
         d.size -= int64(n)
 </span>
         // The chunk isn't complete: the connection ended in the middle of the message.
-        <span class="cov9" title="336681">if errors.Is(err, io.EOF) </span>{
+        <span class="cov9" title="336572">if errors.Is(err, io.EOF) </span>{
                 <span class="cov1" title="2">err = io.ErrUnexpectedEOF
 </span>        }
 
-        <span class="cov9" title="336681">return n, err</span>
+        <span class="cov9" title="336572">return n, err</span>
 }
 </pre>
 		
@@ -3183,10 +3185,10 @@ func NewDot(reader *bufio.Reader, maxMessageBytes int64) io.Reader {
 // Reset sets r up to read a new message like a Dot of NewDot. It lets a
 // connection reuse its reader for every message.
 func (r *Dot) Reset(reader *bufio.Reader, maxMessageBytes int64) {
-        <span class="cov8" title="44062">*r = Dot{r: reader}
+        <span class="cov8" title="44063">*r = Dot{r: reader}
 </span>
-        <span class="cov8" title="44062">if maxMessageBytes &gt; 0 </span>{
-                <span class="cov5" title="511">r.limited = true
+        <span class="cov8" title="44063">if maxMessageBytes &gt; 0 </span>{
+                <span class="cov5" title="512">r.limited = true
                 r.n = maxMessageBytes
 </span>        }
 }
@@ -3208,35 +3210,35 @@ const (
 //
 //nolint:revive // cognitive-complexity: a single state machine loop keeps the hot path fast.
 func (r *Dot) Read(b []byte) (int, error) {
-        <span class="cov10" title="661042">if r.state == stateEOF </span>{
-                <span class="cov8" title="34324">return 0, io.EOF
+        <span class="cov10" title="660877">if r.state == stateEOF </span>{
+                <span class="cov8" title="34326">return 0, io.EOF
 </span>        }
-        <span class="cov9" title="626718">if r.err != nil </span>{
+        <span class="cov9" title="626551">if r.err != nil </span>{
                 <span class="cov1" title="4">return 0, r.err
 </span>        }
-        <span class="cov9" title="626714">if len(b) == 0 </span>{
+        <span class="cov9" title="626547">if len(b) == 0 </span>{
                 // io.Reader allows reading nothing, the states below write to b[0].
                 <span class="cov1" title="3">return 0, nil
 </span>        }
 
-        <span class="cov9" title="626711">if r.limited </span>{
-                <span class="cov9" title="344501">if r.n &lt;= 0 </span>{
+        <span class="cov9" title="626544">if r.limited </span>{
+                <span class="cov9" title="344334">if r.n &lt;= 0 </span>{
                         <span class="cov2" title="18">return 0, deltasmtp.ErrDataTooLarge
 </span>                }
 
-                <span class="cov9" title="344483">if int64(len(b)) &gt; r.n </span>{
+                <span class="cov9" title="344316">if int64(len(b)) &gt; r.n </span>{
                         <span class="cov3" title="25">b = b[0:r.n]
 </span>                }
         }
 
-        <span class="cov9" title="626693">var n int       // Data written to b.
+        <span class="cov9" title="626526">var n int       // Data written to b.
         var skipped int // How many.
 </span>
-        <span class="cov9" title="626693">c, err := r.peek(len(b))
+        <span class="cov9" title="626526">c, err := r.peek(len(b))
 </span>
         // To reach this state it is necessary that 5 bytes are still in the buffer ready to be consumed.
         // So there shouldn't be a case where err happens and there aren't 5 bytes in c at this point.
-        <span class="cov9" title="626693">switch r.state </span>{
+        <span class="cov9" title="626526">switch r.state </span>{
         case stateCR:
                 // write \n
                 <span class="cov6" title="1788">b[0] = '\n'
@@ -3256,11 +3258,11 @@ func (r *Dot) Read(b []byte) (int, error) {
                 c = c[3:]</span>
         case stateBegin:
                 // nothing to do
-                <span class="cov8" title="44062">if len(c) == 0 </span>{
+                <span class="cov8" title="44063">if len(c) == 0 </span>{
                         <span class="cov4" title="149">return r.finalize(n, skipped, err)
 </span>                }
 
-                <span class="cov8" title="43913">if c[0] == '.' </span>{
+                <span class="cov8" title="43914">if c[0] == '.' </span>{
                         // need to check .\r\n
                         <span class="cov6" title="6132">if len(c) &lt; 3 &amp;&amp; (err == nil || incompleteEnd(c[1:])) </span>{
                                 <span class="cov3" title="41">return r.finalize(n, skipped, err)
@@ -3276,33 +3278,33 @@ func (r *Dot) Read(b []byte) (int, error) {
                         <span class="cov6" title="5876">skipped++
                         c = c[1:]</span>
                 }
-                <span class="cov8" title="43657">r.state = stateLine</span>
-        default:<span class="cov9" title="580843"></span>
+                <span class="cov8" title="43658">r.state = stateLine</span>
+        default:<span class="cov9" title="580675"></span>
         }
 
-        <span class="cov9" title="625045">for </span>{
-                <span class="cov9" title="638367">i := bytes.Index(c, crlfdot)
+        <span class="cov9" title="624878">for </span>{
+                <span class="cov9" title="638200">i := bytes.Index(c, crlfdot)
 </span>
                 // No full \r\n. found.
-                <span class="cov9" title="638367">if i == -1 </span>{
-                        <span class="cov9" title="580744">l := len(c)
+                <span class="cov9" title="638200">if i == -1 </span>{
+                        <span class="cov9" title="580576">l := len(c)
 </span>
-                        <span class="cov9" title="580744">if l &gt; 1 &amp;&amp; c[l-2] == '\r' &amp;&amp; c[l-1] == '\n' &amp;&amp; err == nil </span>{
+                        <span class="cov9" title="580576">if l &gt; 1 &amp;&amp; c[l-2] == '\r' &amp;&amp; c[l-1] == '\n' &amp;&amp; err == nil </span>{
                                 // Ends with \r\n, write everything before.
-                                <span class="cov8" title="47699">n += copy(b, c[:l-2])
-</span>                        } else <span class="cov9" title="533045">if l &gt; 0 &amp;&amp; c[l-1] == '\r' &amp;&amp; err == nil </span>{
+                                <span class="cov8" title="48788">n += copy(b, c[:l-2])
+</span>                        } else <span class="cov9" title="531788">if l &gt; 0 &amp;&amp; c[l-1] == '\r' &amp;&amp; err == nil </span>{
                                 // Ends with \r, write everything before.
-                                <span class="cov8" title="43994">n += copy(b, c[:l-1])
+                                <span class="cov8" title="43791">n += copy(b, c[:l-1])
 </span>                        } else {
-                                <span class="cov9" title="489051">n += copy(b, c)
+                                <span class="cov9" title="487997">n += copy(b, c)
 </span>                        }
 
-                        <span class="cov9" title="580744">break</span>
+                        <span class="cov9" title="580576">break</span>
                 }
 
                 // i is \r, \n.\r\n needs to be accessible. Not at the end of the
                 // input with a stuffed line: decoded below.
-                <span class="cov8" title="57623">if len(c)-1 &lt; i+4 &amp;&amp; (err == nil || incompleteEnd(c[i+3:])) </span>{
+                <span class="cov8" title="57624">if len(c)-1 &lt; i+4 &amp;&amp; (err == nil || incompleteEnd(c[i+3:])) </span>{
                         <span class="cov7" title="9921">if err != nil </span>{
                                 <span class="cov4" title="120">n += copy(b, c[:i+2])
                                 if len(b) &gt;= len(c[:i+2]) </span>{
@@ -3320,11 +3322,11 @@ func (r *Dot) Read(b []byte) (int, error) {
                         <span class="cov7" title="9921">break</span>
                 }
 
-                <span class="cov8" title="47702">p := copy(b, c[:i+2])
+                <span class="cov8" title="47703">p := copy(b, c[:i+2])
                 n += p
 </span>
                 // b was too small
-                <span class="cov8" title="47702">if p &lt; i+2 </span>{
+                <span class="cov8" title="47703">if p &lt; i+2 </span>{
                         // we only wrote \r
                         <span class="cov6" title="1775">if i+2-p == 1 </span>{
                                 <span class="cov6" title="1775">r.state = stateCR // Next time we want to write '\n'.
@@ -3334,8 +3336,8 @@ func (r *Dot) Read(b []byte) (int, error) {
                 }
 
                 // The end of data line \r\n.\r\n
-                <span class="cov8" title="45927">if i+4 &lt; len(c) &amp;&amp; c[i+3] == '\r' &amp;&amp; c[i+4] == '\n' </span>{
-                        <span class="cov7" title="32605">r.state = stateEOF
+                <span class="cov8" title="45928">if i+4 &lt; len(c) &amp;&amp; c[i+3] == '\r' &amp;&amp; c[i+4] == '\n' </span>{
+                        <span class="cov7" title="32606">r.state = stateEOF
                         skipped += 3 // skip .\r\n
                         break</span>
                 }
@@ -3345,7 +3347,7 @@ func (r *Dot) Read(b []byte) (int, error) {
                 c = c[i+3:]</span>
         }
 
-        <span class="cov9" title="625045">return r.finalize(n, skipped, err)</span>
+        <span class="cov9" title="624878">return r.finalize(n, skipped, err)</span>
 }
 
 // incompleteEnd reports whether rest, what the input ended with after a dot
@@ -3358,15 +3360,15 @@ func incompleteEnd(rest []byte) bool {
 func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
         // n + skipped is never more than what was peeked,
         // so it is guaranteed to work
-        <span class="cov9" title="626693">_, _ = r.r.Discard(n + skipped)
+        <span class="cov9" title="626526">_, _ = r.r.Discard(n + skipped)
 </span>
-        <span class="cov9" title="626693">if r.limited </span>{
-                <span class="cov9" title="344483">r.n -= int64(n)
+        <span class="cov9" title="626526">if r.limited </span>{
+                <span class="cov9" title="344316">r.n -= int64(n)
 </span>        }
 
         // as long as something was written, we do not propagate the err if any
-        <span class="cov9" title="626693">if n &gt; 0 </span>{
-                <span class="cov9" title="616227">return n, nil
+        <span class="cov9" title="626526">if n &gt; 0 </span>{
+                <span class="cov9" title="616060">return n, nil
 </span>        }
 
         <span class="cov7" title="10466">if errors.Is(err, io.EOF) &amp;&amp; r.state != stateEOF </span>{
@@ -3389,19 +3391,19 @@ func (r *Dot) Err() error {
 </span>}
 
 func (r *Dot) peek(blen int) ([]byte, error) {
-        <span class="cov9" title="626693">minimumPeek := 5
+        <span class="cov9" title="626526">minimumPeek := 5
         if r.state == stateBegin </span>{
-                <span class="cov8" title="44062">minimumPeek = 3
+                <span class="cov8" title="44063">minimumPeek = 3
 </span>        }
 
         // IMPORTANT: We cannot wait on read,
         // because no EOL returns. So we call peek with minimumPeek to fill the buffer probably with more
         // to get as much data as possible in the second peek.
-        <span class="cov9" title="626693">if r.r.Buffered() &lt; minimumPeek </span>{
-                <span class="cov9" title="290499">_, _ = r.r.Peek(minimumPeek)
+        <span class="cov9" title="626526">if r.r.Buffered() &lt; minimumPeek </span>{
+                <span class="cov9" title="290463">_, _ = r.r.Peek(minimumPeek)
 </span>        }
         // min 5, max buffer size, default len(b)
-        <span class="cov9" title="626693">return r.r.Peek(max(min(blen, r.r.Buffered()), minimumPeek))</span>
+        <span class="cov9" title="626526">return r.r.Peek(max(min(blen, r.r.Buffered()), minimumPeek))</span>
 }
 </pre>
 		
@@ -3455,7 +3457,7 @@ func NewReceiver(
 // Reset discards all state and switches to reading from conn, e.g. after a reconnect.
 // It also clears an exceeded line length, which otherwise blocks all further reads.
 func (t *Receiver) Reset(conn io.Reader) {
-        <span class="cov6" title="6076">t.Reader.Reset(conn)
+        <span class="cov6" title="6083">t.Reader.Reset(conn)
         t.lineLengthExceeded = false
 </span>}
 
@@ -3678,25 +3680,25 @@ func IsCodeUnexpected(code int, expectCode int) bool {
 // returned bytes are only valid until the next read.
 func (t *Receiver) ReadFullLineBytes() ([]byte, error) {
         // If the line limit was exceeded once, the connection shouldn't be used anymore.
-        <span class="cov9" title="608316">if t.lineLengthExceeded </span>{
+        <span class="cov9" title="608161">if t.lineLengthExceeded </span>{
                 <span class="cov1" title="1">return nil, deltasmtp.ErrTooLongLine
 </span>        }
 
-        <span class="cov9" title="608315">var line []byte
+        <span class="cov9" title="608160">var line []byte
         for </span>{
-                <span class="cov9" title="612383">l, more, err := t.ReadLine()
+                <span class="cov9" title="612228">l, more, err := t.ReadLine()
                 if err != nil </span>{
-                        <span class="cov6" title="2407">return nil, err
+                        <span class="cov6" title="2410">return nil, err
 </span>                }
 
-                <span class="cov9" title="609976">if t.maxLineLength &gt; 0 &amp;&amp; len(l)+len(line) &gt; t.maxLineLength </span>{
+                <span class="cov9" title="609818">if t.maxLineLength &gt; 0 &amp;&amp; len(l)+len(line) &gt; t.maxLineLength </span>{
                         <span class="cov3" title="25">t.lineLengthExceeded = true
                         return nil, deltasmtp.ErrTooLongLine
 </span>                }
 
                 // Avoid the copy if the first call produced a full line.
-                <span class="cov9" title="609951">if line == nil &amp;&amp; !more </span>{
-                        <span class="cov9" title="603845">return l, nil
+                <span class="cov9" title="609793">if line == nil &amp;&amp; !more </span>{
+                        <span class="cov9" title="603687">return l, nil
 </span>                }
                 <span class="cov6" title="6106">line = append(line, l...)
                 if !more </span>{
@@ -4558,9 +4560,9 @@ var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {
         <span class="cov9" title="1805">if b, ok := copyBuffers.Get().(*[]byte); ok </span>{
-                <span class="cov9" title="1791">return b
+                <span class="cov9" title="1792">return b
 </span>        }
-        <span class="cov3" title="14">b := make([]byte, 32*1024)
+        <span class="cov3" title="13">b := make([]byte, 32*1024)
         return &amp;b</span>
 }
 </pre>
@@ -5993,8 +5995,8 @@ import (
 // in some scripts. Other spaces (e.g. U+00A0) and the Unicode normalization
 // form are not checked.
 func UTF8Clean(addr string) error {
-        <span class="cov10" title="255363">if parse.IsASCII(addr) </span>{
-                <span class="cov9" title="255330">return nil
+        <span class="cov10" title="255368">if parse.IsASCII(addr) </span>{
+                <span class="cov9" title="255335">return nil
 </span>        }
 
         <span class="cov3" title="33">for _, r := range addr </span>{
@@ -6039,7 +6041,7 @@ type BackendFunc func(ctx context.Context, c *Conn) (context.Context, Session, e
 
 // NewSession calls f(ctx, c).
 func (f BackendFunc) NewSession(ctx context.Context, c *Conn) (context.Context, Session, error) {
-        <span class="cov10" title="6">return f(ctx, c)
+        <span class="cov10" title="10">return f(ctx, c)
 </span>}
 
 // Session is used by servers to respond to an SMTP client.
@@ -6049,8 +6051,25 @@ func (f BackendFunc) NewSession(ctx context.Context, c *Conn) (context.Context, 
 // STARTTLSSession as well, otherwise the server uses their defaults.
 type Session interface {
         // Discard currently processed message.
-        // The returning context replaces the context used in the current session.
-        // Upgrade is true when the reset is called after a tls upgrade.
+        // Called on RSET, on a repeated EHLO or HELO, after every message (accepted or
+        // rejected) and on the EHLO after a TLS upgrade, which is when upgrade is true.
+        // The returning context replaces the context used in the rest of the session, a nil
+        // context keeps the current one. ctx is the context of the session: it is canceled
+        // when the connection ends and carries the values set by NewSession. To attach values
+        // per message derive from the context returned by NewSession, not from ctx, or the
+        // contexts of all messages chain up. Never return an unrelated context such as
+        // context.Background(), the session would lose cancellation and values.
+        // The next call gets the context returned here, so the session has to keep the
+        // context of NewSession itself:
+        //
+        //        func (b *backend) NewSession(ctx context.Context, _ *server.Conn) (context.Context, server.Session, error) {
+        //                return ctx, &amp;session{base: ctx}, nil
+        //        }
+        //
+        //        func (s *session) Reset(context.Context, bool) (context.Context, error) {
+        //                return context.WithValue(s.base, messageIDKey, newID()), nil
+        //        }
+        //
         // A *deltasmtp.StatusError with a negative reply is sent instead of the reply
         // to the command (e.g. RSET or the end of a message), any other error closes
         // the connection.
@@ -6075,10 +6094,14 @@ type Session interface {
 
         // Set currently processed message contents and send it.
         // r returns the message, the server discards what isn't read (e.g. after a
-        // rejection), so reading it to the end isn't required.
-        // With DATA a nil error without calling r is answered with 451 4.3.0
-        // (deltasmtp.ErrDataNotRead): the client sends the message only after r.
-        // The queueid doesn't need to be unique.
+        // rejection), so reading it to the end isn't required. The reader is only
+        // valid until Data returns.
+        // With DATA the first call of r sends the 354 reply, the client sends the
+        // message only after it. Return a *deltasmtp.StatusError without calling r
+        // to reject DATA before the message is sent (RFC 5321 section 4.1.1.4), e.g.
+        // if the client isn't authenticated. A nil error without calling r is
+        // answered with 451 4.3.0 (deltasmtp.ErrDataNotRead).
+        // The queueid is sent to the client in the reply, it doesn't need to be unique.
         // A *deltasmtp.StatusError with a negative reply rejects the message with that
         // reply, any other error closes the connection. With BDAT the reader returns
         // deltasmtp.ErrBDATReset or deltasmtp.ErrBDATQuit if the client sends RSET or
@@ -6096,8 +6119,11 @@ type LoggerSession interface {
 // Without it, every VRFY is answered with 252 2.5.0 (deltasmtp.VRFY).
 type VerifySession interface {
         // Verify checks the validity of an email address on the server.
-        // The status is sent as reply, nil sends 252 2.5.0. A *deltasmtp.StatusError with
-        // a negative reply is sent as reply, any other error closes the connection.
+        // A returned status is sent as the positive reply, e.g. 250 (address exists),
+        // 251 (forwarded) or 252 (accepted, not verified), nil sends 252 2.5.0. To
+        // reject the address return a *deltasmtp.StatusError with a negative reply as
+        // error, it is sent as reply. A negative status returned without an error is
+        // a rejection as well. Any other error closes the connection.
         Verify(ctx context.Context, addr string, opts *deltasmtp.VrfyOptions) (*deltasmtp.Status, error)
 }
 
@@ -6130,6 +6156,48 @@ type STARTTLSSession interface {
 </pre>
 		
 		<pre class="file" id="file31" style="display: none">package server
+
+import (
+        "context"
+
+        "github.com/uponusolutions/deltasmtp"
+)
+
+// BaseSession implements the methods of Session which most backends don't need,
+// embed it and implement the rest, at least Data:
+//
+//        type mySession struct{ server.BaseSession }
+//
+//        func (s *mySession) Data(ctx context.Context, r func() io.Reader) (string, error) { ... }
+//
+// It has no Data on purpose, so a session which forgets it doesn't compile instead of
+// silently dropping every message.
+//
+// Its methods accept everything: MAIL and RCPT succeed and Reset keeps the context.
+// Override a method to change that. The optional interfaces (LoggerSession,
+// VerifySession, AuthSession and STARTTLSSession) are not implemented, so the
+// server uses their defaults unless the session implements them itself.
+//
+// To attach values per message, override Reset and derive from the context of NewSession,
+// see Session.Reset.
+type BaseSession struct{}
+
+// Reset keeps the context.
+func (BaseSession) Reset(ctx context.Context, _ bool) (context.Context, error) {
+        <span class="cov10" title="2">return ctx, nil
+</span>}
+
+// Close does nothing.
+func (BaseSession) Close(context.Context, error) {<span class="cov1" title="1"></span>}
+
+// Mail accepts every sender.
+func (BaseSession) Mail(context.Context, string, *deltasmtp.MailOptions) error { <span class="cov10" title="2">return nil }</span>
+
+// Rcpt accepts every recipient.
+func (BaseSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { <span class="cov10" title="2">return nil }</span>
+</pre>
+		
+		<pre class="file" id="file32" style="display: none">package server
 
 import (
         "context"
@@ -6234,20 +6302,20 @@ type transaction struct {
 // is written as reply and the session goes on, any other error ends it.
 func (c *Conn) run() error {
         // e.g. after the implicit TLS handshake its deadline is still set
-        <span class="cov6" title="2934">c.renewDeadline()
+        <span class="cov6" title="2938">c.renewDeadline()
         c.writeStatus(c.server.greeting)
 </span>
-        <span class="cov6" title="2934">for </span>{
-                <span class="cov9" title="325543">c.renewDeadline()
+        <span class="cov6" title="2938">for </span>{
+                <span class="cov9" title="325388">c.renewDeadline()
                 cmd, arg, err := c.nextCommand()
                 if err == nil </span>{
-                        <span class="cov9" title="323126">err = c.handle(cmd, arg)
+                        <span class="cov9" title="322968">err = c.handle(cmd, arg)
 </span>                }
-                <span class="cov9" title="325542">afterRejectedBdat := c.bdatRejected &amp;&amp; cmd == "BDAT"
+                <span class="cov9" title="325387">afterRejectedBdat := c.bdatRejected &amp;&amp; cmd == "BDAT"
                 c.bdatRejected = false
                 if err != nil </span>{
-                        <span class="cov7" title="28271">if err = c.reject(cmd, err, afterRejectedBdat); err != nil </span>{
-                                <span class="cov6" title="2933">return err
+                        <span class="cov7" title="28276">if err = c.reject(cmd, err, afterRejectedBdat); err != nil </span>{
+                                <span class="cov6" title="2937">return err
 </span>                        }
                 }
         }
@@ -6257,39 +6325,39 @@ func (c *Conn) run() error {
 // rejection (the session goes on) and counts it for WithMaxErrors. It returns
 // err if it isn't a rejection, or why the session ends after the reply.
 func (c *Conn) reject(cmd string, err error, afterRejectedBdat bool) error {
-        <span class="cov7" title="28271">smtpErr, ok := rejection(err)
+        <span class="cov7" title="28276">smtpErr, ok := rejection(err)
         if !ok </span>{
-                <span class="cov6" title="2926">return err
+                <span class="cov6" title="2930">return err
 </span>        }
-        <span class="cov7" title="25345">_ = c.reply(smtpErr.Status())
+        <span class="cov7" title="25346">_ = c.reply(smtpErr.Status())
         if smtpErr.Code == 421 </span>{
                 // RFC 5321 section 3.8: the server closes the connection after 421.
                 <span class="cov1" title="3">return errClosing
 </span>        }
-        <span class="cov7" title="25342">c.bdatRejected = cmd == "BDAT"
+        <span class="cov7" title="25343">c.bdatRejected = cmd == "BDAT"
 </span>
         // Not counted: recipients over the limit (the client sends them later), and
         // the BDAT chunks a client pipelined after a rejected one (RFC 3030: the
         // server accepts and discards them).
-        <span class="cov7" title="25342">if _, uncounted := err.(uncountedError); uncounted || afterRejectedBdat </span>{ //nolint:errorlint // returned unwrapped
+        <span class="cov7" title="25343">if _, uncounted := err.(uncountedError); uncounted || afterRejectedBdat </span>{ //nolint:errorlint // returned unwrapped
                 <span class="cov3" title="37">return nil
 </span>        }
-        <span class="cov7" title="25305">c.errors++
+        <span class="cov7" title="25306">c.errors++
         if c.server.maxErrors &gt; 0 &amp;&amp; c.errors &gt;= c.server.maxErrors </span>{
                 <span class="cov1" title="4">return errTooManyErrors
 </span>        }
-        <span class="cov7" title="25301">return nil</span>
+        <span class="cov7" title="25302">return nil</span>
 }
 
 // nextCommand reads the next line and parses it.
 // The command is always returned upper case. A line that isn't a command is
 // rejected with ErrBadSyntax, the session goes on.
 func (c *Conn) nextCommand() (cmd string, arg string, err error) {
-        <span class="cov9" title="325561">b, err := c.receiver.ReadFullLineBytes()
+        <span class="cov9" title="325406">b, err := c.receiver.ReadFullLineBytes()
         if err != nil </span>{
-                <span class="cov6" title="2414">return "", "", err
+                <span class="cov6" title="2417">return "", "", err
 </span>        }
-        <span class="cov9" title="323147">line := c.commandLine(b)
+        <span class="cov9" title="322989">line := c.commandLine(b)
         cmd, arg, err = parse.Cmd(line)
         if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) </span>{
                 <span class="cov2" title="5">if cmd == "AUTH" </span>{
@@ -6299,10 +6367,10 @@ func (c *Conn) nextCommand() (cmd string, arg string, err error) {
 </span>                }
                 <span class="cov2" title="5">logger.LogAttrs(c.ctx, slog.LevelDebug, "read", slog.String("line", line))</span>
         }
-        <span class="cov9" title="323147">if err != nil </span>{
+        <span class="cov9" title="322989">if err != nil </span>{
                 <span class="cov1" title="4">return "", "", deltasmtp.ErrBadSyntax
 </span>        }
-        <span class="cov9" title="323143">return cmd, arg, nil</span>
+        <span class="cov9" title="322985">return cmd, arg, nil</span>
 }
 
 // commandLine returns the command line b as a string. A string is only
@@ -6311,43 +6379,43 @@ func (c *Conn) nextCommand() (cmd string, arg string, err error) {
 // is the same (comparing string(b) doesn't allocate). Other lines aren't kept,
 // e.g. an AUTH line with credentials.
 func (c *Conn) commandLine(b []byte) string {
-        <span class="cov9" title="323147">switch string(b) </span>{
+        <span class="cov9" title="322989">switch string(b) </span>{
         case "DATA":
-                <span class="cov5" title="513">return "DATA"</span>
+                <span class="cov5" title="514">return "DATA"</span>
         case "RSET":
-                <span class="cov3" title="36">return "RSET"</span>
+                <span class="cov3" title="39">return "RSET"</span>
         case "NOOP":
-                <span class="cov8" title="65079">return "NOOP"</span>
+                <span class="cov8" title="64908">return "NOOP"</span>
         case "QUIT":
                 <span class="cov5" title="487">return "QUIT"</span>
         case c.bdatLine:
                 <span class="cov4" title="243">return c.bdatLine</span>
         }
 
-        <span class="cov9" title="256789">line := string(b)
+        <span class="cov9" title="256798">line := string(b)
         if len(line) &gt; 5 &amp;&amp; strings.EqualFold(line[:5], "BDAT ") </span>{
                 <span class="cov4" title="286">c.bdatLine = line
 </span>        }
-        <span class="cov9" title="256789">return line</span>
+        <span class="cov9" title="256798">return line</span>
 }
 
 // Commands are dispatched to the appropriate handler functions.
 func (c *Conn) handle(cmd string, arg string) error {
         // allowed in every state
-        <span class="cov9" title="323126">switch cmd </span>{
+        <span class="cov9" title="322968">switch cmd </span>{
         case "":
                 <span class="cov0" title="0">return deltasmtp.ErrBadSyntax</span>
         case "HELO", "EHLO":
-                <span class="cov5" title="748">return c.handleGreet(cmd == "EHLO", arg)</span>
+                <span class="cov5" title="752">return c.handleGreet(cmd == "EHLO", arg)</span>
         case "NOOP":
-                <span class="cov8" title="65080">return c.reply(deltasmtp.Noop)</span>
+                <span class="cov8" title="64909">return c.reply(deltasmtp.Noop)</span>
         case "VRFY":
-                <span class="cov3" title="22">return c.handleVrfy(arg)</span>
+                <span class="cov3" title="23">return c.handleVrfy(arg)</span>
         case "QUIT":
                 <span class="cov5" title="484">return errQuit</span>
         }
 
-        <span class="cov9" title="256792">switch c.state </span>{
+        <span class="cov9" title="256800">switch c.state </span>{
         case stateInit, stateUpgrade:
                 <span class="cov1" title="3">if cmd == "RSET" </span>{
                         <span class="cov0" title="0">return c.handleRSET()
@@ -6369,20 +6437,20 @@ func (c *Conn) handle(cmd string, arg string) error {
                 }
                 <span class="cov1" title="4">return c.handleBeforeMail(cmd, arg, deltasmtp.ErrAuthRequired)</span>
         case stateGreeted:
-                <span class="cov5" title="1403">switch cmd </span>{
+                <span class="cov5" title="1409">switch cmd </span>{
                 case "MAIL":
-                        <span class="cov5" title="1161">return c.handleMail(arg)</span>
+                        <span class="cov5" title="1164">return c.handleMail(arg)</span>
                 case "AUTH":
                         <span class="cov4" title="110">if len(c.client.mechanisms) &gt; 0 </span>{
                                 <span class="cov4" title="107">return c.handleAuth(arg)
 </span>                        }
                         <span class="cov1" title="3">return deltasmtp.ErrAuthUnsupported</span>
                 }
-                <span class="cov4" title="132">return c.handleBeforeMail(cmd, arg, nil)</span>
+                <span class="cov4" title="135">return c.handleBeforeMail(cmd, arg, nil)</span>
         case stateMail:
-                <span class="cov9" title="255373">switch cmd </span>{
+                <span class="cov9" title="255375">switch cmd </span>{
                 case "RCPT":
-                        <span class="cov9" title="254330">return c.handleRcpt(arg)</span>
+                        <span class="cov9" title="254331">return c.handleRcpt(arg)</span>
                 case "RSET":
                         <span class="cov3" title="30">return c.handleRSET()</span>
                 case "BDAT":
@@ -6391,7 +6459,7 @@ func (c *Conn) handle(cmd string, arg string) error {
 </span>                        }
                         <span class="cov5" title="500">return c.handleBdat(arg)</span>
                 case "DATA":
-                        <span class="cov5" title="511">return c.handleData(arg)</span>
+                        <span class="cov5" title="512">return c.handleData(arg)</span>
                 case "STARTTLS":
                         <span class="cov0" title="0">return c.handleStartTLS()</span>
                 default:
@@ -6406,9 +6474,9 @@ func (c *Conn) handle(cmd string, arg string) error {
 // without a transaction. Any other command is rejected with unknown, nil
 // rejects it as unknown command.
 func (c *Conn) handleBeforeMail(cmd string, arg string, unknown *deltasmtp.StatusError) error {
-        <span class="cov4" title="139">switch cmd </span>{
+        <span class="cov4" title="142">switch cmd </span>{
         case "RSET":
-                <span class="cov1" title="4">return c.handleRSET()</span>
+                <span class="cov2" title="7">return c.handleRSET()</span>
         case "STARTTLS":
                 <span class="cov4" title="106">return c.handleStartTLS()</span>
         // RFC 5321, always consume bdat data if capabilities were sent
@@ -6439,31 +6507,31 @@ func (c *Conn) Server() *Server {
 
 // close closes the connection and the session, err is the reason, nil for a regular end (e.g. QUIT).
 func (c *Conn) close(err error) {
-        <span class="cov6" title="2945">c.logger().DebugContext(c.ctx, "connection is closing")
+        <span class="cov6" title="2949">c.logger().DebugContext(c.ctx, "connection is closing")
 </span>
         // flush any pending data from writer before closing connection, the
         // writer is gone if the connection was closed before
-        <span class="cov6" title="2945">if c.sender != nil </span>{
-                <span class="cov6" title="2945">_ = c.sender.Flush()
+        <span class="cov6" title="2949">if c.sender != nil </span>{
+                <span class="cov6" title="2949">_ = c.sender.Flush()
 </span>        }
 
-        <span class="cov6" title="2945">closeErr := c.conn.Close()
+        <span class="cov6" title="2949">closeErr := c.conn.Close()
         if closeErr != nil </span>{
-                <span class="cov4" title="318">if err == nil </span>{
-                        <span class="cov2" title="15">err = closeErr
+                <span class="cov4" title="341">if err == nil </span>{
+                        <span class="cov2" title="18">err = closeErr
 </span>                } else {
-                        <span class="cov4" title="303">err = errors.Join(err, closeErr)
+                        <span class="cov4" title="323">err = errors.Join(err, closeErr)
 </span>                }
         }
 
-        <span class="cov6" title="2945">if err != nil </span>{
-                <span class="cov6" title="2465">c.logger().ErrorContext(c.ctx, "close error", slog.Any("err", err))
+        <span class="cov6" title="2948">if err != nil </span>{
+                <span class="cov6" title="2472">c.logger().ErrorContext(c.ctx, "close error", slog.Any("err", err))
 </span>        }
 
         // Cleared first: if Close panics, the recover of handleConn calls close
         // again, Close must not run (and panic) a second time.
-        <span class="cov6" title="2945">if session := c.session; session != nil </span>{
-                <span class="cov6" title="2934">c.session = nil
+        <span class="cov6" title="2948">if session := c.session; session != nil </span>{
+                <span class="cov6" title="2937">c.session = nil
                 session.Close(c.ctx, err)
 </span>        }
 }
@@ -6480,7 +6548,7 @@ func (c *Conn) TLSConnectionState() (tls.ConnectionState, bool) {
 
 // IsTLS returns if the connection is encrypted by tls.
 func (c *Conn) IsTLS() bool {
-        <span class="cov5" title="750">_, ok := c.conn.(*tls.Conn)
+        <span class="cov5" title="754">_, ok := c.conn.(*tls.Conn)
         return ok
 </span>}
 
@@ -6505,90 +6573,90 @@ func (c *Conn) Conn() net.Conn {
 </span>}
 
 func (c *Conn) handleRSET() error {
-        <span class="cov3" title="34">err := c.reset()
+        <span class="cov3" title="37">err := c.reset()
         if err != nil </span>{
-                <span class="cov0" title="0">return err
+                <span class="cov1" title="2">return err
 </span>        }
-        <span class="cov3" title="34">return c.reply(deltasmtp.Reset)</span>
+        <span class="cov3" title="35">return c.reply(deltasmtp.Reset)</span>
 }
 
 // handleError handles error and closes the connection afterwards.
 func (c *Conn) handleError(err error) {
         // e.g. after a timeout the deadline is over, the reply needs a new one
-        <span class="cov6" title="2934">c.renewDeadline()
+        <span class="cov6" title="2938">c.renewDeadline()
 </span>
-        <span class="cov6" title="2934">if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) </span>{
-                <span class="cov6" title="2389">c.close(fmt.Errorf("connection closed unexpectedly: %w", err))
+        <span class="cov6" title="2938">if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) </span>{
+                <span class="cov6" title="2392">c.close(fmt.Errorf("connection closed unexpectedly: %w", err))
                 return
 </span>        }
 
-        <span class="cov5" title="545">if neterr, ok := errors.AsType[net.Error](err); ok &amp;&amp; neterr.Timeout() </span>{
+        <span class="cov5" title="546">if neterr, ok := errors.AsType[net.Error](err); ok &amp;&amp; neterr.Timeout() </span>{
                 <span class="cov2" title="13">c.writeStatus(deltasmtp.ErrIdleTimeout.Status())
                 c.close(fmt.Errorf("idle timeout: %w", err))
                 return
 </span>        }
 
-        <span class="cov5" title="532">if errors.Is(err, errClosing) </span>{
+        <span class="cov5" title="533">if errors.Is(err, errClosing) </span>{
                 <span class="cov1" title="3">c.close(nil)
                 return
 </span>        }
 
-        <span class="cov5" title="529">if errors.Is(err, errQuit) </span>{
+        <span class="cov5" title="530">if errors.Is(err, errQuit) </span>{
                 <span class="cov5" title="487">c.writeStatus(deltasmtp.Quit)
                 c.close(nil)
                 return
 </span>        }
 
-        <span class="cov3" title="42">if errors.Is(err, errTooManyTransactions) </span>{
+        <span class="cov3" title="43">if errors.Is(err, errTooManyTransactions) </span>{
                 <span class="cov1" title="1">c.writeStatus(deltasmtp.ErrTooManyTransactions.Status())
                 c.close(err)
                 return
 </span>        }
 
-        <span class="cov3" title="41">if errors.Is(err, errTooManyErrors) </span>{
+        <span class="cov3" title="42">if errors.Is(err, errTooManyErrors) </span>{
                 <span class="cov1" title="4">c.writeStatus(deltasmtp.ErrTooManyErrors.Status())
                 c.close(err)
                 return
 </span>        }
 
-        <span class="cov3" title="37">if errors.Is(err, errMessageTooLarge) </span>{
+        <span class="cov3" title="38">if errors.Is(err, errMessageTooLarge) </span>{
                 <span class="cov2" title="13">c.writeStatus(deltasmtp.ErrDataTooLarge.Status())
                 c.close(err)
                 return
 </span>        }
 
-        <span class="cov3" title="24">if errors.Is(err, deltasmtp.ErrTooLongLine) </span>{
+        <span class="cov3" title="25">if errors.Is(err, deltasmtp.ErrTooLongLine) </span>{
                 <span class="cov3" title="23">c.writeStatus(deltasmtp.ErrCommandLineTooLong.Status())
                 c.close(errors.New("line too long"))
                 return
 </span>        }
 
-        <span class="cov1" title="1">c.writeStatus(deltasmtp.ErrConnection.Status())
+        <span class="cov1" title="2">c.writeStatus(deltasmtp.ErrConnection.Status())
         c.close(fmt.Errorf("unknown error: %w", err))</span>
 }
 
 func (c *Conn) logger() *slog.Logger {
         // The session is nil if it couldn't be created or is already closed.
-        <span class="cov9" title="658303">if s, ok := c.session.(LoggerSession); ok </span>{
+        <span class="cov9" title="658007">if s, ok := c.session.(LoggerSession); ok </span>{
                 <span class="cov0" title="0">if logger := s.Logger(c.ctx); logger != nil </span>{
                         <span class="cov0" title="0">return logger
 </span>                }
         }
-        <span class="cov9" title="658303">return c.server.logger</span>
+        <span class="cov9" title="658007">return c.server.logger</span>
 }
 
 // reply writes the positive reply to a command with a fresh deadline, e.g.
 // after a DATA or BDAT transfer, and returns nil.
 func (c *Conn) reply(status *deltasmtp.Status) error {
-        <span class="cov8" title="92286">c.renewDeadline()
+        <span class="cov8" title="92123">c.renewDeadline()
         c.writeStatus(status)
         return nil
 </span>}
 
 func (c *Conn) writeStatus(status *deltasmtp.Status) {
-        <span class="cov8" title="96498">c.logger().LogAttrs(c.ctx, slog.LevelDebug, "write status", slog.Any("status", status))
+        <span class="cov8" title="96341">c.logger().LogAttrs(c.ctx, slog.LevelDebug, "write status", slog.Any("status", status))
 </span>
-        <span class="cov8" title="96498">_, err := status.WriteTo(c.sender)
+        <span class="cov8" title="96341">_, err := status.WriteTo(c.sender)
         c.flushReply(err)
 </span>}
 
@@ -6598,20 +6666,20 @@ func (c *Conn) writeStatus(status *deltasmtp.Status) {
 func (c *Conn) writeOK(text ...string) {
         // Like reply, the reply gets a fresh deadline after
         // the session handled the command.
-        <span class="cov9" title="230226">c.renewDeadline()
+        <span class="cov9" title="230230">c.renewDeadline()
 </span>
-        <span class="cov9" title="230226">if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) </span>{
+        <span class="cov9" title="230230">if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) </span>{
                 <span class="cov0" title="0">logger.LogAttrs(c.ctx, slog.LevelDebug, "write status",
                         slog.Any("status", deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, strings.Join(text, ""))))
 </span>        }
 
-        <span class="cov9" title="230226">b := append(c.sender.AvailableBuffer(), "250 2.0.0 "...)
+        <span class="cov9" title="230230">b := append(c.sender.AvailableBuffer(), "250 2.0.0 "...)
         for _, t := range text </span>{
-                <span class="cov10" title="690678">b = append(b, t...)
+                <span class="cov10" title="690690">b = append(b, t...)
 </span>        }
-        <span class="cov9" title="230226">b = append(b, '\r', '\n')
+        <span class="cov9" title="230230">b = append(b, '\r', '\n')
 </span>
-        <span class="cov9" title="230226">_, err := c.sender.Write(b)
+        <span class="cov9" title="230230">_, err := c.sender.Write(b)
         c.flushReply(err)</span>
 }
 
@@ -6619,14 +6687,14 @@ func (c *Conn) writeOK(text ...string) {
 func (c *Conn) flushReply(err error) {
         // PIPELINING (RFC 2920): if the next command is buffered already, the client
         // doesn't wait for this reply, it is sent with the reply to a later command.
-        <span class="cov9" title="326724">if err == nil &amp;&amp; c.receiver.Buffered() == 0 </span>{
-                <span class="cov7" title="9436">err = c.sender.Flush()
+        <span class="cov9" title="326571">if err == nil &amp;&amp; c.receiver.Buffered() == 0 </span>{
+                <span class="cov7" title="9454">err = c.sender.Flush()
 </span>        }
 
         // A failed write (e.g. write timeout) loses the reply, the session can't go on.
         // Closing the connection makes the next read fail and ends the session.
-        <span class="cov9" title="326724">if err != nil </span>{
-                <span class="cov6" title="3063">_ = c.conn.Close()
+        <span class="cov9" title="326571">if err != nil </span>{
+                <span class="cov6" title="3637">_ = c.conn.Close()
 </span>        }
 }
 
@@ -6643,7 +6711,7 @@ func (c *Conn) newStatusError(status *deltasmtp.StatusError, err error) *deltasm
 // reply. A positive one returned as error isn't a rejection, it is handled like
 // any other error.
 func rejection(err error) (*deltasmtp.StatusError, bool) {
-        <span class="cov8" title="54442">smtpErr, ok := errors.AsType[*deltasmtp.StatusError](err)
+        <span class="cov8" title="54448">smtpErr, ok := errors.AsType[*deltasmtp.StatusError](err)
         return smtpErr, ok &amp;&amp; smtpErr.Code &gt;= 400
 </span>}
 
@@ -6651,31 +6719,35 @@ func rejection(err error) (*deltasmtp.StatusError, bool) {
 // a zero timeout means no deadline. It is called before a command line is read
 // and covers the reply to the command as well.
 func (c *Conn) renewDeadline() {
-        <span class="cov9" title="656964">c.deadline.Set(c.conn, c.server.commandTimeout)
+        <span class="cov9" title="656662">c.deadline.Set(c.conn, c.server.commandTimeout)
 </span>}
 
 // setDataDeadline sets the read and write deadline for a whole DATA or BDAT
 // transfer to now plus the data timeout, a zero data timeout means no deadline.
 func (c *Conn) setDataDeadline() {
-        <span class="cov5" title="1020">deadline.Set(c.conn, c.server.dataTimeout)
+        <span class="cov5" title="1021">deadline.Set(c.conn, c.server.dataTimeout)
         c.deadline.Reset()
 </span>}
 
 // reset ends the mail transaction and resets the session (Session.Reset).
 func (c *Conn) reset() error {
-        <span class="cov5" title="1097">if c.state == stateMail </span>{
-                <span class="cov5" title="1008">c.state = stateGreeted
+        <span class="cov5" title="1101">if c.state == stateMail </span>{
+                <span class="cov5" title="1009">c.state = stateGreeted
 </span>        }
 
-        <span class="cov5" title="1097">c.tx = transaction{}
+        <span class="cov5" title="1101">c.tx = transaction{}
 </span>
-        <span class="cov5" title="1097">ctx, err := c.session.Reset(c.ctx, c.state == stateUpgrade)
-        c.ctx = ctx
-        return err</span>
+        <span class="cov5" title="1101">ctx, err := c.session.Reset(c.ctx, c.state == stateUpgrade)
+</span>        // A session returning an error usually returns a nil context with it, which must not
+        // replace the one used by Close and the logging.
+        <span class="cov5" title="1101">if ctx != nil </span>{
+                <span class="cov5" title="1098">c.ctx = ctx
+</span>        }
+        <span class="cov5" title="1101">return err</span>
 }
 </pre>
 		
-		<pre class="file" id="file32" style="display: none">package server
+		<pre class="file" id="file33" style="display: none">package server
 
 import (
         "encoding/base64"
@@ -6770,7 +6842,7 @@ func (c *Conn) handleAuth(arg string) error {
 }
 </pre>
 		
-		<pre class="file" id="file33" style="display: none">package server
+		<pre class="file" id="file34" style="display: none">package server
 
 import (
         "errors"
@@ -6800,39 +6872,39 @@ type messageReader struct {
 // handleData receives a message with DATA (RFC 5321 section 4.1.1.4).
 func (c *Conn) handleData(arg string) error {
         // at least a single recipient needs to be set
-        <span class="cov9" title="511">if c.tx.recipients == 0 </span>{
+        <span class="cov9" title="512">if c.tx.recipients == 0 </span>{
                 <span class="cov3" title="5">return deltasmtp.ErrNoRecipients
 </span>        }
 
-        <span class="cov9" title="506">if arg != "" </span>{
+        <span class="cov9" title="507">if arg != "" </span>{
                 <span class="cov0" title="0">return deltasmtp.ErrDataArgs
 </span>        }
-        <span class="cov9" title="506">if c.tx.binarymime </span>{
+        <span class="cov9" title="507">if c.tx.binarymime </span>{
                 <span class="cov0" title="0">return deltasmtp.ErrDataBINARYMIME
 </span>        }
 
-        <span class="cov9" title="506">c.bindMessageFuncs()
+        <span class="cov9" title="507">c.bindMessageFuncs()
         c.data.isBdat = false
         c.data.started = false
 </span>
-        <span class="cov9" title="506">uuid, err := c.session.Data(c.ctx, c.data.open)
+        <span class="cov9" title="507">uuid, err := c.session.Data(c.ctx, c.data.open)
 </span>
         // an error which isn't a rejection will always terminate the connection
-        <span class="cov9" title="506">if _, ok := rejection(err); err != nil &amp;&amp; !ok </span>{
+        <span class="cov9" title="507">if _, ok := rejection(err); err != nil &amp;&amp; !ok </span>{
                 <span class="cov1" title="2">return err
 </span>        }
 
         // Make sure all the data has been consumed, regardless of what the backend
         // returned. The reader's errors are sticky, so this also detects one the
         // backend swallowed: the message isn't accepted then.
-        <span class="cov9" title="504">if c.data.started </span>{
-                <span class="cov9" title="501">if err := discardRest(&amp;c.data.dot); err != nil </span>{
+        <span class="cov9" title="505">if c.data.started </span>{
+                <span class="cov9" title="502">if err := discardRest(&amp;c.data.dot); err != nil </span>{
                         <span class="cov3" title="6">return err
 </span>                }
         }
 
         // Without a 354 the client sent no message, a rejected DATA command leaves the transaction open.
-        <span class="cov9" title="498">if !c.data.started </span>{
+        <span class="cov9" title="499">if !c.data.started </span>{
                 <span class="cov2" title="3">if err == nil </span>{
                         // Accepting would confirm a message that was never received.
                         <span class="cov1" title="1">c.logger().ErrorContext(c.ctx, "Session.Data returned nil without reading the message")
@@ -6844,13 +6916,13 @@ func (c *Conn) handleData(arg string) error {
         // RFC 5321 4.1.1.4: the end of mail data ends the transaction, whether the message
         // was accepted or rejected. Keeping it would leave sender and recipients behind,
         // a following MAIL is refused and a pipelined RCPT/DATA reuses the old envelope.
-        <span class="cov9" title="495">if resetErr := c.reset(); resetErr != nil </span>{
+        <span class="cov9" title="496">if resetErr := c.reset(); resetErr != nil </span>{
                 <span class="cov0" title="0">return resetErr
 </span>        }
-        <span class="cov9" title="495">if err != nil </span>{
+        <span class="cov9" title="496">if err != nil </span>{
                 <span class="cov2" title="4">return err
 </span>        }
-        <span class="cov9" title="491">return c.reply(c.accepted(uuid))</span>
+        <span class="cov9" title="492">return c.reply(c.accepted(uuid))</span>
 }
 
 // errBdatDiscarded ends the BDAT reader after a rejection, see nextBdatCommand.
@@ -6862,11 +6934,11 @@ var errBdatDiscarded = errors.New("smtp: BDAT transfer discarded")
 // timeout, connection lost). Otherwise the next command follows, e.g. after a
 // malformed BDAT line, RSET or QUIT instead of the next chunk.
 func discardRest(r io.Reader) error {
-        <span class="cov9" title="993">_, err := io.Copy(io.Discard, r)
+        <span class="cov9" title="994">_, err := io.Copy(io.Discard, r)
         switch </span>{
         case err == nil, errors.Is(err, errBdatDiscarded),
                 errors.Is(err, deltasmtp.ErrBDATReset), errors.Is(err, deltasmtp.ErrBDATQuit):
-                <span class="cov9" title="979">return nil</span>
+                <span class="cov9" title="980">return nil</span>
         case errors.Is(err, deltasmtp.ErrDataTooLarge):
                 <span class="cov3" title="10">return errMessageTooLarge</span>
         case deltasmtp.IsStatusError(err): // the command line was read, e.g. 501 malformed BDAT
@@ -6995,8 +7067,8 @@ func (c *Conn) finishBdat(queueid string, err error) error {
 // bindMessageFuncs binds the funcs of c.data on the first message, they serve
 // every message of the session.
 func (c *Conn) bindMessageFuncs() {
-        <span class="cov10" title="1002">if c.data.open == nil </span>{
-                <span class="cov9" title="542">c.data.open = c.messageContent
+        <span class="cov10" title="1003">if c.data.open == nil </span>{
+                <span class="cov9" title="543">c.data.open = c.messageContent
                 c.data.nextCommand = c.nextBdatCommand
 </span>        }
 }
@@ -7005,17 +7077,17 @@ func (c *Conn) bindMessageFuncs() {
 // sent on the first call, a backend that never calls it rejects the message
 // before the client sends it.
 func (c *Conn) messageContent() io.Reader {
-        <span class="cov9" title="995">if c.data.isBdat </span>{
+        <span class="cov9" title="996">if c.data.isBdat </span>{
                 <span class="cov9" title="492">return &amp;c.data.bdat
 </span>        }
-        <span class="cov9" title="503">if !c.data.started </span>{
-                <span class="cov9" title="503">c.data.started = true
+        <span class="cov9" title="504">if !c.data.started </span>{
+                <span class="cov9" title="504">c.data.started = true
 </span>                // We have recipients, go to accept data
-                <span class="cov9" title="503">c.writeStatus(deltasmtp.StartMailInput)
+                <span class="cov9" title="504">c.writeStatus(deltasmtp.StartMailInput)
                 c.setDataDeadline()
                 c.data.dot.Reset(c.receiver.Reader, c.server.maxMessageBytes)
 </span>        }
-        <span class="cov9" title="503">return &amp;c.data.dot</span>
+        <span class="cov9" title="504">return &amp;c.data.dot</span>
 }
 
 // nextBdatCommand reads the BDAT command of the next chunk after replying to
@@ -7034,7 +7106,7 @@ func (c *Conn) nextBdatCommand() (cmd string, arg string, err error) {
 // accepted returns the reply for an accepted message and resets the error
 // count (see WithMaxErrors).
 func (c *Conn) accepted(queueid string) *deltasmtp.Status {
-        <span class="cov9" title="963">c.errors = 0
+        <span class="cov9" title="964">c.errors = 0
         if queueid != "" </span>{
                 // limit length if queueid is too long (&lt; 1000)
                 <span class="cov0" title="0">if len(queueid) &gt; 977 </span>{
@@ -7042,11 +7114,11 @@ func (c *Conn) accepted(queueid string) *deltasmtp.Status {
 </span>                }
                 <span class="cov0" title="0">return deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, "OK: queued as "+queueid)</span>
         }
-        <span class="cov9" title="963">return deltasmtp.Queued</span>
+        <span class="cov9" title="964">return deltasmtp.Queued</span>
 }
 </pre>
 		
-		<pre class="file" id="file34" style="display: none">package server
+		<pre class="file" id="file35" style="display: none">package server
 
 import (
         "fmt"
@@ -7061,54 +7133,54 @@ import (
 // handleMail starts a mail transaction (MAIL FROM).
 func (c *Conn) handleMail(arg string) error {
         // RFC 9422: every MAIL command counts, regardless of whether it succeeds.
-        <span class="cov6" title="1161">c.transactions++
+        <span class="cov6" title="1164">c.transactions++
         if c.server.maxTransactions &gt; 0 &amp;&amp; c.transactions &gt; c.server.maxTransactions </span>{
                 <span class="cov1" title="1">return errTooManyTransactions
 </span>        }
 
-        <span class="cov6" title="1160">arg, ok := parse.CutPrefixFold(arg, "FROM:")
+        <span class="cov6" title="1163">arg, ok := parse.CutPrefixFold(arg, "FROM:")
         if !ok </span>{
                 <span class="cov0" title="0">return deltasmtp.ErrMailSyntax
 </span>        }
 
-        <span class="cov6" title="1160">p := parse.Parser{S: strings.TrimSpace(arg)}
+        <span class="cov6" title="1163">p := parse.Parser{S: strings.TrimSpace(arg)}
         from, err := p.ReversePath()
         if err != nil </span>{
                 <span class="cov4" title="75">return c.newStatusError(deltasmtp.ErrMailSyntax, err)
 </span>        }
-        <span class="cov6" title="1085">var argsBuf [8]parse.Arg
+        <span class="cov6" title="1088">var argsBuf [8]parse.Arg
         args, err := parse.Args(argsBuf[:0], p.S)
         if err != nil </span>{
                 <span class="cov0" title="0">return c.newStatusError(deltasmtp.ErrMailParams, err)
 </span>        }
 
-        <span class="cov6" title="1085">opts := &amp;deltasmtp.MailOptions{}
+        <span class="cov6" title="1088">opts := &amp;deltasmtp.MailOptions{}
 </span>
-        <span class="cov6" title="1085">c.tx = transaction{}
+        <span class="cov6" title="1088">c.tx = transaction{}
         for _, arg := range args </span>{
                 <span class="cov6" title="1908">if err := c.mailParam(opts, arg); err != nil </span>{
                         <span class="cov3" title="17">return err
 </span>                }
         }
 
-        <span class="cov6" title="1068">if !opts.SMTPUTF8 &amp;&amp; !parse.IsASCII(from) </span>{
+        <span class="cov6" title="1071">if !opts.SMTPUTF8 &amp;&amp; !parse.IsASCII(from) </span>{
                 <span class="cov1" title="2">return deltasmtp.ErrNonASCIISender
 </span>        }
 
         // The null reverse-path is not an address.
-        <span class="cov6" title="1066">if from != "" </span>{
-                <span class="cov6" title="1063">if err := c.validateAddress(from, deltasmtp.ErrSenderNotAccepted); err != nil </span>{
+        <span class="cov6" title="1069">if from != "" </span>{
+                <span class="cov6" title="1066">if err := c.validateAddress(from, deltasmtp.ErrSenderNotAccepted); err != nil </span>{
                         <span class="cov2" title="4">return err
 </span>                }
         }
 
-        <span class="cov6" title="1062">c.tx.smtputf8 = opts.SMTPUTF8
+        <span class="cov6" title="1065">c.tx.smtputf8 = opts.SMTPUTF8
 </span>
-        <span class="cov6" title="1062">if err := c.session.Mail(c.ctx, from, opts); err != nil </span>{
+        <span class="cov6" title="1065">if err := c.session.Mail(c.ctx, from, opts); err != nil </span>{
                 <span class="cov2" title="5">return c.newStatusError(deltasmtp.ErrMailNotAccepted, err)
 </span>        }
 
-        <span class="cov6" title="1056">c.state = stateMail
+        <span class="cov6" title="1059">c.state = stateMail
         c.writeOK("Roger, accepting mail from &lt;", from, "&gt;")
         return nil</span>
 }
@@ -7228,13 +7300,13 @@ func handleMailBY(server *Server, opts *deltasmtp.MailOptions, value string) err
 // that isn't a negative *deltasmtp.StatusError is replaced by rejected, e.g. a
 // 553 (mailbox name not allowed, RFC 5321 section 4.2.2).
 func (c *Conn) validateAddress(addr string, rejected *deltasmtp.StatusError) error {
-        <span class="cov10" title="255356">if c.server.addressValidator == nil </span>{
+        <span class="cov10" title="255361">if c.server.addressValidator == nil </span>{
                 <span class="cov1" title="3">return nil
 </span>        }
 
-        <span class="cov9" title="255353">err := c.server.addressValidator(addr)
+        <span class="cov9" title="255358">err := c.server.addressValidator(addr)
         if err == nil </span>{
-                <span class="cov9" title="255342">return nil
+                <span class="cov9" title="255347">return nil
 </span>        }
 
         <span class="cov2" title="11">return c.newStatusError(rejected, err)</span>
@@ -7257,28 +7329,28 @@ func handleMailMTPRIORITY(server *Server, opts *deltasmtp.MailOptions, value str
 
 // handleRcpt adds a recipient to the transaction (RCPT TO).
 func (c *Conn) handleRcpt(arg string) error {
-        <span class="cov9" title="254330">arg, ok := parse.CutPrefixFold(arg, "TO:")
+        <span class="cov9" title="254331">arg, ok := parse.CutPrefixFold(arg, "TO:")
         if !ok </span>{
                 <span class="cov0" title="0">return deltasmtp.ErrRcptSyntax
 </span>        }
 
-        <span class="cov9" title="254330">p := parse.Parser{S: strings.TrimSpace(arg)}
+        <span class="cov9" title="254331">p := parse.Parser{S: strings.TrimSpace(arg)}
         recipient, err := p.ForwardPath()
         if err != nil </span>{
                 <span class="cov3" title="48">return deltasmtp.ErrRcptSyntax
 </span>        }
-        <span class="cov9" title="254282">if !c.tx.smtputf8 &amp;&amp; !parse.IsASCII(recipient) </span>{
+        <span class="cov9" title="254283">if !c.tx.smtputf8 &amp;&amp; !parse.IsASCII(recipient) </span>{
                 <span class="cov2" title="4">return deltasmtp.ErrNonASCIIRecipient
 </span>        }
 
         // The reserved Postmaster without domain is no mailbox, it must be accepted.
-        <span class="cov9" title="254278">if recipient != parse.Postmaster </span>{
-                <span class="cov9" title="254276">if err := c.validateAddress(recipient, deltasmtp.ErrRcptAddressNotAccepted); err != nil </span>{
+        <span class="cov9" title="254279">if recipient != parse.Postmaster </span>{
+                <span class="cov9" title="254277">if err := c.validateAddress(recipient, deltasmtp.ErrRcptAddressNotAccepted); err != nil </span>{
                         <span class="cov2" title="4">return err
 </span>                }
         }
 
-        <span class="cov9" title="254274">if c.server.maxRecipients &gt; 0 &amp;&amp; c.tx.recipients &gt;= c.server.maxRecipients </span>{
+        <span class="cov9" title="254275">if c.server.maxRecipients &gt; 0 &amp;&amp; c.tx.recipients &gt;= c.server.maxRecipients </span>{
                 // Not counted for WithMaxErrors: a client that doesn't know the limit
                 // (no LIMITS) pipelines further recipients and sends them later (RFC 5321
                 // section 4.5.3.1.10), like Postfix's smtpd_recipient_overshoot_limit.
@@ -7287,15 +7359,15 @@ func (c *Conn) handleRcpt(arg string) error {
                 ))}
 </span>        }
 
-        <span class="cov9" title="254248">var argsBuf [8]parse.Arg
+        <span class="cov9" title="254249">var argsBuf [8]parse.Arg
         args, err := parse.Args(argsBuf[:0], p.S)
         if err != nil </span>{
                 <span class="cov0" title="0">return c.newStatusError(deltasmtp.ErrRcptParams, err)
 </span>        }
 
-        <span class="cov9" title="254248">opts := &amp;deltasmtp.RcptOptions{}
+        <span class="cov9" title="254249">opts := &amp;deltasmtp.RcptOptions{}
 </span>
-        <span class="cov9" title="254248">for _, arg := range args </span>{
+        <span class="cov9" title="254249">for _, arg := range args </span>{
                 <span class="cov2" title="15">switch arg.Key </span>{
                 case "NOTIFY":
                         <span class="cov2" title="6">if err := handleRcptNotify(c.server, opts, arg.Value); err != nil </span>{
@@ -7314,11 +7386,11 @@ func (c *Conn) handleRcpt(arg string) error {
                 }
         }
 
-        <span class="cov9" title="254245">if err := c.session.Rcpt(c.ctx, recipient, opts); err != nil </span>{
+        <span class="cov9" title="254246">if err := c.session.Rcpt(c.ctx, recipient, opts); err != nil </span>{
                 <span class="cov8" title="25075">return c.newStatusError(deltasmtp.ErrRcptNotAccepted, err)
 </span>        }
 
-        <span class="cov9" title="229170">c.tx.recipients++
+        <span class="cov9" title="229171">c.tx.recipients++
         c.errors = 0 // see WithMaxErrors
         c.writeOK("I'll make sure &lt;", recipient, "&gt; gets this")
         return nil</span>
@@ -7366,20 +7438,20 @@ func handleRcptRRVS(server *Server, opts *deltasmtp.RcptOptions, value string) e
 }
 
 func (c *Conn) handleVrfy(arg string) error {
-        <span class="cov3" title="22">p := parse.Parser{S: strings.TrimSpace(arg)}
+        <span class="cov3" title="23">p := parse.Parser{S: strings.TrimSpace(arg)}
         vrfy, err := p.Path()
         if err != nil </span>{
                 <span class="cov1" title="1">return deltasmtp.ErrVrfySyntax
 </span>        }
-        <span class="cov3" title="21">var argsBuf [8]parse.Arg
+        <span class="cov3" title="22">var argsBuf [8]parse.Arg
         args, err := parse.Args(argsBuf[:0], p.S)
         if err != nil </span>{
                 <span class="cov0" title="0">return c.newStatusError(deltasmtp.ErrVrfyParams, err)
 </span>        }
 
-        <span class="cov3" title="21">opts := &amp;deltasmtp.VrfyOptions{}
+        <span class="cov3" title="22">opts := &amp;deltasmtp.VrfyOptions{}
 </span>
-        <span class="cov3" title="21">for _, arg := range args </span>{
+        <span class="cov3" title="22">for _, arg := range args </span>{
                 // SMTPUTF8 is the only VRFY parameter (RFC 6531 section 3.7.4.2).
                 <span class="cov2" title="5">if arg.Key != "SMTPUTF8" </span>{
                         <span class="cov1" title="1">return deltasmtp.ErrUnknownVrfyArg
@@ -7389,15 +7461,15 @@ func (c *Conn) handleVrfy(arg string) error {
 </span>                }
                 <span class="cov1" title="3">opts.SMTPUTF8 = true</span>
         }
-        <span class="cov3" title="19">if !opts.SMTPUTF8 &amp;&amp; !parse.IsASCII(vrfy) </span>{
+        <span class="cov3" title="20">if !opts.SMTPUTF8 &amp;&amp; !parse.IsASCII(vrfy) </span>{
                 <span class="cov1" title="2">return deltasmtp.ErrUTF8ReplyRequired
 </span>        }
 
-        <span class="cov3" title="17">if err := c.validateAddress(vrfy, deltasmtp.ErrVrfyAddressNotAccepted); err != nil </span>{
+        <span class="cov3" title="18">if err := c.validateAddress(vrfy, deltasmtp.ErrVrfyAddressNotAccepted); err != nil </span>{
                 <span class="cov1" title="3">return err
 </span>        }
 
-        <span class="cov2" title="14">status := deltasmtp.VRFY
+        <span class="cov2" title="15">status := deltasmtp.VRFY
         if s, ok := c.session.(VerifySession); ok </span>{
                 <span class="cov2" title="12">st, err := s.Verify(c.ctx, vrfy, opts)
                 if err != nil </span>{
@@ -7407,16 +7479,16 @@ func (c *Conn) handleVrfy(arg string) error {
                         <span class="cov2" title="4">status = st
 </span>                }
         }
-        <span class="cov2" title="12">if status.Code &gt;= 400 </span>{
+        <span class="cov2" title="13">if status.Code &gt;= 400 </span>{
                 // A rejection like one returned as error: counted for WithMaxErrors,
                 // probing addresses with VRFY is limited like with RCPT.
                 <span class="cov1" title="3">return status.Err()
 </span>        }
-        <span class="cov2" title="9">return c.reply(status)</span>
+        <span class="cov2" title="10">return c.reply(status)</span>
 }
 </pre>
 		
-		<pre class="file" id="file35" style="display: none">package server
+		<pre class="file" id="file36" style="display: none">package server
 
 import (
         "strconv"
@@ -7428,66 +7500,66 @@ import (
 
 // handleGreet handles HELO and EHLO, which start a new session in every state.
 func (c *Conn) handleGreet(esmtp bool, arg string) error {
-        <span class="cov8" title="748">domain, err := parse.HelloArgument(arg)
+        <span class="cov8" title="752">domain, err := parse.HelloArgument(arg)
         if err != nil </span>{
                 <span class="cov0" title="0">return deltasmtp.ErrHeloArgRequired
 </span>        }
 
         // Set before Session.Reset below, so it can read them with Conn.Esmtp and
         // Conn.Hostname.
-        <span class="cov8" title="748">c.client.esmtp = esmtp
+        <span class="cov8" title="752">c.client.esmtp = esmtp
         c.client.helo = domain
 </span>
         // RFC 5321: "An EHLO command MAY be issued by a client later in the session"
         // RFC 5321: "... the SMTP server MUST clear all buffers
         // and reset the state exactly as if a RSET command has been issued."
-        <span class="cov8" title="748">if c.state != stateInit &amp;&amp; c.state != stateEnforceSecureConnection &amp;&amp; c.state != stateEnforceAuthentication </span>{
+        <span class="cov8" title="752">if c.state != stateInit &amp;&amp; c.state != stateEnforceSecureConnection &amp;&amp; c.state != stateEnforceAuthentication </span>{
                 <span class="cov6" title="86">err := c.reset()
                 if err != nil </span>{
                         <span class="cov0" title="0">return err
 </span>                }
         }
 
-        <span class="cov8" title="748">if c.server.enforceSecureConnection &amp;&amp; !c.IsTLS() </span>{
+        <span class="cov8" title="752">if c.server.enforceSecureConnection &amp;&amp; !c.IsTLS() </span>{
                 <span class="cov2" title="3">c.state = stateEnforceSecureConnection
-</span>        } else <span class="cov8" title="745">if c.server.enforceAuthentication &amp;&amp; !c.client.didAuth </span>{
+</span>        } else <span class="cov8" title="749">if c.server.enforceAuthentication &amp;&amp; !c.client.didAuth </span>{
                 <span class="cov3" title="6">c.state = stateEnforceAuthentication
 </span>        } else {
-                <span class="cov8" title="739">c.state = stateGreeted
+                <span class="cov8" title="743">c.state = stateGreeted
 </span>        }
 
-        <span class="cov8" title="748">c.client.mechanisms = nil
+        <span class="cov8" title="752">c.client.mechanisms = nil
         if !esmtp </span>{
                 <span class="cov2" title="3">return c.reply(deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{}, c.server.hostname+" greets "+c.client.helo))
 </span>        }
 
-        <span class="cov8" title="745">if s, ok := c.session.(AuthSession); ok </span>{
+        <span class="cov8" title="749">if s, ok := c.session.(AuthSession); ok </span>{
                 <span class="cov8" title="581">c.client.mechanisms = s.AuthMechanisms(c.ctx)
 </span>        }
 
-        <span class="cov8" title="745">if len(c.client.mechanisms) == 0 &amp;&amp; c.server.enforceAuthentication </span>{
+        <span class="cov8" title="749">if len(c.client.mechanisms) == 0 &amp;&amp; c.server.enforceAuthentication </span>{
                 // without any auth mechanism, no authentication can happen =&gt; deadlock
                 <span class="cov0" title="0">return deltasmtp.ErrNoAuthMechanism
 </span>        }
 
-        <span class="cov8" title="745">return c.reply(c.handleGreetResponse())</span>
+        <span class="cov8" title="749">return c.reply(c.handleGreetResponse())</span>
 }
 
 func (c *Conn) handleGreetResponse() *deltasmtp.Status {
-        <span class="cov8" title="745">ext := c.server.extensions
+        <span class="cov8" title="749">ext := c.server.extensions
         lines := make([]string, 0, 3+len(ext.beforeTLS)+len(ext.afterAuth))
 </span>
-        <span class="cov8" title="745">lines = append(lines, c.server.hostname+" greets "+c.client.helo)
+        <span class="cov8" title="749">lines = append(lines, c.server.hostname+" greets "+c.client.helo)
         lines = append(lines, ext.beforeTLS...)
         if !c.IsTLS() &amp;&amp; c.server.tlsConfig != nil </span>{
                 <span class="cov6" title="107">lines = append(lines, "STARTTLS")
 </span>        }
-        <span class="cov8" title="745">if len(c.client.mechanisms) &gt; 0 </span>{
+        <span class="cov8" title="749">if len(c.client.mechanisms) &gt; 0 </span>{
                 <span class="cov8" title="580">lines = append(lines, "AUTH "+strings.Join(c.client.mechanisms, " "))
 </span>        }
-        <span class="cov8" title="745">lines = append(lines, ext.afterAuth...)
+        <span class="cov8" title="749">lines = append(lines, ext.afterAuth...)
 </span>
-        <span class="cov8" title="745">return deltasmtp.NewStatusLines(250, deltasmtp.EnhancedCode{}, lines)</span>
+        <span class="cov8" title="749">return deltasmtp.NewStatusLines(250, deltasmtp.EnhancedCode{}, lines)</span>
 }
 
 // extensions are the EHLO reply lines which only depend on the server options,
@@ -7499,41 +7571,41 @@ type extensions struct {
 }
 
 func newExtensions(s *Server) extensions {
-        <span class="cov9" title="1264">before := []string{"PIPELINING", "8BITMIME", "ENHANCEDSTATUSCODES"}
+        <span class="cov9" title="1268">before := []string{"PIPELINING", "8BITMIME", "ENHANCEDSTATUSCODES"}
         if s.enableCHUNKING </span>{
-                <span class="cov9" title="1242">before = append(before, "CHUNKING")
+                <span class="cov9" title="1246">before = append(before, "CHUNKING")
 </span>        }
 
-        <span class="cov9" title="1264">var after []string
+        <span class="cov9" title="1268">var after []string
         if s.enableSMTPUTF8 </span>{
                 <span class="cov3" title="6">after = append(after, "SMTPUTF8")
 </span>        }
         // REQUIRETLS is advertised on unencrypted connections as well, e.g. in a
         // trusted network only the delivery leaving it has to be encrypted.
-        <span class="cov9" title="1264">if s.enableREQUIRETLS </span>{
+        <span class="cov9" title="1268">if s.enableREQUIRETLS </span>{
                 <span class="cov0" title="0">after = append(after, "REQUIRETLS")
 </span>        }
-        <span class="cov9" title="1264">if s.enableBINARYMIME </span>{
+        <span class="cov9" title="1268">if s.enableBINARYMIME </span>{
                 <span class="cov1" title="1">after = append(after, "BINARYMIME")
 </span>        }
-        <span class="cov9" title="1264">if s.enableDSN </span>{
+        <span class="cov9" title="1268">if s.enableDSN </span>{
                 <span class="cov1" title="2">after = append(after, "DSN")
 </span>        }
-        <span class="cov9" title="1264">if s.enableXOORG </span>{
+        <span class="cov9" title="1268">if s.enableXOORG </span>{
                 <span class="cov1" title="1">after = append(after, "XOORG")
 </span>        }
-        <span class="cov9" title="1264">if s.maxMessageBytes &gt; 0 </span>{
-                <span class="cov9" title="1263">after = append(after, "SIZE "+strconv.FormatInt(s.maxMessageBytes, 10))
+        <span class="cov9" title="1268">if s.maxMessageBytes &gt; 0 </span>{
+                <span class="cov9" title="1267">after = append(after, "SIZE "+strconv.FormatInt(s.maxMessageBytes, 10))
 </span>        } else {
                 <span class="cov1" title="1">after = append(after, "SIZE")
 </span>        }
-        <span class="cov9" title="1264">if limits := limits(s); limits != "" </span>{
-                <span class="cov9" title="1263">after = append(after, "LIMITS"+limits)
+        <span class="cov9" title="1268">if limits := limits(s); limits != "" </span>{
+                <span class="cov9" title="1267">after = append(after, "LIMITS"+limits)
 </span>        }
-        <span class="cov9" title="1264">if s.enableRRVS </span>{
+        <span class="cov9" title="1268">if s.enableRRVS </span>{
                 <span class="cov1" title="1">after = append(after, "RRVS")
 </span>        }
-        <span class="cov9" title="1264">if s.enableDELIVERBY </span>{
+        <span class="cov9" title="1268">if s.enableDELIVERBY </span>{
                 // maximum of nine digits
                 <span class="cov1" title="1">if s.minimumDeliverInSeconds &gt; 0 &amp;&amp; s.minimumDeliverInSeconds &lt;= 999999999 </span>{
                         <span class="cov1" title="1">after = append(after, "DELIVERBY "+strconv.Itoa(s.minimumDeliverInSeconds))
@@ -7541,7 +7613,7 @@ func newExtensions(s *Server) extensions {
                         <span class="cov0" title="0">after = append(after, "DELIVERBY")
 </span>                }
         }
-        <span class="cov9" title="1264">if s.enableMTPRIORITY </span>{
+        <span class="cov9" title="1268">if s.enableMTPRIORITY </span>{
                 <span class="cov1" title="1">if s.mtPriorityProfile != deltasmtp.PriorityUnspecified </span>{
                         <span class="cov0" title="0">after = append(after, "MT-PRIORITY "+string(s.mtPriorityProfile))
 </span>                } else {
@@ -7549,14 +7621,14 @@ func newExtensions(s *Server) extensions {
 </span>                }
         }
 
-        <span class="cov9" title="1264">return extensions{beforeTLS: before, afterAuth: after}</span>
+        <span class="cov9" title="1268">return extensions{beforeTLS: before, afterAuth: after}</span>
 }
 
 // limits returns the RFC 9422 LIMITS parameters with a leading space, or ""
 // if there are none. Values are only valid from 1 to 999999, a larger limit
 // isn't advertised (but still enforced).
 func limits(s *Server) string {
-        <span class="cov9" title="1264">var sb strings.Builder
+        <span class="cov9" title="1268">var sb strings.Builder
         for _, l := range []struct {
                 prefix string
                 value  int
@@ -7564,16 +7636,16 @@ func limits(s *Server) string {
                 {" MAILMAX=", s.maxTransactions},
                 {" RCPTMAX=", s.maxRecipients},
 </span>        } {
-                <span class="cov10" title="2528">if l.value &gt; 0 &amp;&amp; l.value &lt;= 999999 </span>{
-                        <span class="cov9" title="2508">sb.WriteString(l.prefix)
+                <span class="cov10" title="2536">if l.value &gt; 0 &amp;&amp; l.value &lt;= 999999 </span>{
+                        <span class="cov9" title="2516">sb.WriteString(l.prefix)
                         sb.WriteString(strconv.Itoa(l.value))
 </span>                }
         }
-        <span class="cov9" title="1264">return sb.String()</span>
+        <span class="cov9" title="1268">return sb.String()</span>
 }
 </pre>
 		
-		<pre class="file" id="file36" style="display: none">package server
+		<pre class="file" id="file37" style="display: none">package server
 
 import (
         "crypto/tls"
@@ -7645,7 +7717,7 @@ func (c *Conn) handshake(tlsConn *tls.Conn) error {
 </span>}
 </pre>
 		
-		<pre class="file" id="file37" style="display: none">package server
+		<pre class="file" id="file38" style="display: none">package server
 
 import (
         "encoding/base64"
@@ -7813,7 +7885,7 @@ func decodeTypedAddress(val string) (deltasmtp.DSNAddressType, string, error) {
 }
 </pre>
 		
-		<pre class="file" id="file38" style="display: none">// Package server implements the server of the Simple Mail Transfer Protocol as defined in RFC 5321.
+		<pre class="file" id="file39" style="display: none">// Package server implements the server of the Simple Mail Transfer Protocol as defined in RFC 5321.
 //
 // It also implements the following extensions:
 //
@@ -7983,7 +8055,7 @@ func (s *Server) Backend() Backend {
 // concurrent connections (total and per IP) and read/write timeouts). Each limit can be
 // disabled explicitly by setting it to zero with the corresponding option.
 func New(opts ...Option) *Server {
-        <span class="cov8" title="1264">s := &amp;Server{
+        <span class="cov8" title="1268">s := &amp;Server{
                 done:      make(chan struct{}),
                 conns:     make(map[*Conn]struct{}),
                 connsByIP: make(map[string]int),
@@ -8042,18 +8114,18 @@ func New(opts ...Option) *Server {
                 writerSize: 4096,
 </span>        }
 
-        <span class="cov8" title="1264">for _, o := range opts </span>{
-                <span class="cov9" title="2444">o(s)
+        <span class="cov8" title="1268">for _, o := range opts </span>{
+                <span class="cov9" title="2464">o(s)
 </span>        }
 
-        <span class="cov8" title="1264">s.logger = cmp.Or(s.logger, slog.Default())
+        <span class="cov8" title="1268">s.logger = cmp.Or(s.logger, slog.Default())
 </span>
         // Replies which only depend on the options, built once instead of for
         // every connection.
-        <span class="cov8" title="1264">s.greeting = deltasmtp.NewStatus(220, deltasmtp.EnhancedCode{}, s.hostname+" ESMTP Service Ready")
+        <span class="cov8" title="1268">s.greeting = deltasmtp.NewStatus(220, deltasmtp.EnhancedCode{}, s.hostname+" ESMTP Service Ready")
         s.extensions = newExtensions(s)
 </span>
-        <span class="cov8" title="1264">return s</span>
+        <span class="cov8" title="1268">return s</span>
 }
 
 // Serve accepts incoming connections on the Listener l and serves each in its
@@ -8061,32 +8133,32 @@ func New(opts ...Option) *Server {
 // also if it was closed before, l is closed then. Without a backend (see
 // WithBackend) it closes l and returns an error at once.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
-        <span class="cov7" title="262">if s.backend == nil </span>{
+        <span class="cov7" title="266">if s.backend == nil </span>{
                 // Every connection would fail with a recovered panic.
                 <span class="cov1" title="1">_ = l.Close()
                 return errNoBackend
 </span>        }
 
-        <span class="cov7" title="261">s.locker.Lock()
+        <span class="cov7" title="265">s.locker.Lock()
         select </span>{
         case &lt;-s.done:
                 <span class="cov1" title="1">s.locker.Unlock()
                 _ = l.Close()
                 return nil</span>
-        default:<span class="cov7" title="260"></span>
+        default:<span class="cov7" title="264"></span>
         }
-        <span class="cov7" title="260">s.listeners = append(s.listeners, l)
+        <span class="cov7" title="264">s.listeners = append(s.listeners, l)
         s.locker.Unlock()
 </span>
-        <span class="cov7" title="260">var tempDelay time.Duration // how long to sleep on accept failure
+        <span class="cov7" title="264">var tempDelay time.Duration // how long to sleep on accept failure
 </span>
-        <span class="cov7" title="260">for </span>{
-                <span class="cov10" title="3207">c, err := l.Accept()
+        <span class="cov7" title="264">for </span>{
+                <span class="cov10" title="3215">c, err := l.Accept()
                 if err != nil </span>{
-                        <span class="cov7" title="260">select </span>{
+                        <span class="cov7" title="264">select </span>{
                         case &lt;-s.done:
                                 // we called Close()
-                                <span class="cov7" title="254">return nil</span>
+                                <span class="cov7" title="258">return nil</span>
                         default:<span class="cov2" title="6"></span>
                         }
                         <span class="cov2" title="6">if retryAccept(err) </span>{
@@ -8103,53 +8175,53 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
                         }
                         <span class="cov1" title="2">return err</span>
                 }
-                <span class="cov9" title="2943">tempDelay = 0
+                <span class="cov9" title="2947">tempDelay = 0
 </span>
                 // Under the lock and only while open: Shutdown waits for the connections
                 // once done is closed, an Add after that would race with its Wait.
-                <span class="cov9" title="2943">s.locker.Lock()
+                <span class="cov9" title="2947">s.locker.Lock()
                 select </span>{
                 case &lt;-s.done:
                         <span class="cov0" title="0">s.locker.Unlock()
                         _ = c.Close()
                         return nil</span>
-                default:<span class="cov9" title="2943"></span>
+                default:<span class="cov9" title="2947"></span>
                 }
-                <span class="cov9" title="2943">s.wg.Add(1)
+                <span class="cov9" title="2947">s.wg.Add(1)
                 s.locker.Unlock()
                 go s.handleConn(ctx, c)</span>
         }
 }
 
 func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
-        <span class="cov9" title="2943">ctx, cancel := context.WithCancel(ctx)
+        <span class="cov9" title="2947">ctx, cancel := context.WithCancel(ctx)
         defer cancel()
 </span>
-        <span class="cov9" title="2943">c := &amp;Conn{
+        <span class="cov9" title="2947">c := &amp;Conn{
                 ctx:      ctx,
                 server:   s,
                 conn:     conn,
                 sender:   s.newSender(conn),
                 receiver: s.newReceiver(conn),
 </span>        }
-        <span class="cov9" title="2943">c.renewDeadline() // for the greeting
+        <span class="cov9" title="2947">c.renewDeadline() // for the greeting
 </span>
-        <span class="cov9" title="2943">var ip string
+        <span class="cov9" title="2947">var ip string
         if s.maxConnectionsPerIP &gt; 0 </span>{
-                <span class="cov8" title="916">ip = remoteIP(conn)
+                <span class="cov8" title="920">ip = remoteIP(conn)
 </span>        }
-        <span class="cov9" title="2943">admitted, refusal := s.register(c, ip)
+        <span class="cov9" title="2947">admitted, refusal := s.register(c, ip)
         defer s.unregister(c, ip) // after the recover below
         defer c.recoverPanic()
 </span>
-        <span class="cov9" title="2943">if !admitted </span>{
+        <span class="cov9" title="2947">if !admitted </span>{
                 <span class="cov2" title="5">if refusal != nil </span>{
                         <span class="cov2" title="5">c.writeStatus(refusal)
 </span>                }
                 <span class="cov2" title="5">c.close(nil)
                 return</span>
         }
-        <span class="cov9" title="2938">c.serve()</span>
+        <span class="cov9" title="2942">c.serve()</span>
 }
 
 // register adds c to the connections of the server. It isn't admitted if the
@@ -8157,15 +8229,15 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 // connections; no reply) or a connection limit is exceeded (refusal is the
 // reply). ip counts the connections per IP, "" doesn't.
 func (s *Server) register(c *Conn, ip string) (admitted bool, refusal *deltasmtp.Status) {
-        <span class="cov9" title="2943">s.locker.Lock()
+        <span class="cov9" title="2947">s.locker.Lock()
         defer s.locker.Unlock()
 </span>
-        <span class="cov9" title="2943">s.conns[c] = struct{}{}
+        <span class="cov9" title="2947">s.conns[c] = struct{}{}
         if ip != "" </span>{
-                <span class="cov8" title="916">s.connsByIP[ip]++
+                <span class="cov8" title="920">s.connsByIP[ip]++
 </span>        }
 
-        <span class="cov9" title="2943">switch </span>{
+        <span class="cov9" title="2947">switch </span>{
         case s.closing:
                 <span class="cov0" title="0">return false, nil</span>
         case s.maxConnections &gt; 0 &amp;&amp; len(s.conns) &gt; s.maxConnections:
@@ -8176,31 +8248,31 @@ func (s *Server) register(c *Conn, ip string) (admitted bool, refusal *deltasmtp
                 <span class="cov1" title="2">return false, deltasmtp.NewStatus(421, deltasmtp.EnhancedCode{4, 7, 0},
                         fmt.Sprintf("%s Error: too many connections from %s", s.hostname, ip))</span>
         }
-        <span class="cov9" title="2938">return true, nil</span>
+        <span class="cov9" title="2942">return true, nil</span>
 }
 
 // unregister removes c, registered with ip, from the connections of the server
 // and releases its buffers.
 func (s *Server) unregister(c *Conn, ip string) {
-        <span class="cov9" title="2943">s.locker.Lock()
+        <span class="cov9" title="2946">s.locker.Lock()
         delete(s.conns, c)
         if ip != "" </span>{
-                <span class="cov8" title="916">if s.connsByIP[ip]--; s.connsByIP[ip] &lt;= 0 </span>{
-                        <span class="cov8" title="707">delete(s.connsByIP, ip)
+                <span class="cov8" title="919">if s.connsByIP[ip]--; s.connsByIP[ip] &lt;= 0 </span>{
+                        <span class="cov8" title="715">delete(s.connsByIP, ip)
 </span>                }
         }
-        <span class="cov9" title="2943">s.locker.Unlock()
+        <span class="cov9" title="2946">s.locker.Unlock()
 </span>
-        <span class="cov9" title="2943">s.releaseBuffers(c)
+        <span class="cov9" title="2946">s.releaseBuffers(c)
         s.wg.Done()</span>
 }
 
 // recoverPanic recovers a panic of the session (e.g. of the backend), replies
 // 421 and closes the connection, the server goes on.
 func (c *Conn) recoverPanic() {
-        <span class="cov9" title="2943">err := recover() //nolint:revive // recoverPanic is the deferred function itself (defer c.recoverPanic())
+        <span class="cov9" title="2946">err := recover() //nolint:revive // recoverPanic is the deferred function itself (defer c.recoverPanic())
         if err == nil </span>{
-                <span class="cov9" title="2940">return
+                <span class="cov9" title="2943">return
 </span>        }
         <span class="cov2" title="3">c.writeStatus(deltasmtp.ErrInternal.Status())
         c.logger().ErrorContext(c.ctx, "panic serving",
@@ -8212,14 +8284,14 @@ func (c *Conn) recoverPanic() {
 func (c *Conn) serve() {
         // Implicit TLS: the handshake comes first, so NewSession sees the TLS state
         // (e.g. the client certificate). A failed handshake creates no session.
-        <span class="cov9" title="2938">if tlsConn, ok := c.conn.(*tls.Conn); ok </span>{
+        <span class="cov9" title="2942">if tlsConn, ok := c.conn.(*tls.Conn); ok </span>{
                 <span class="cov2" title="4">if err := c.handshake(tlsConn); err != nil </span>{
                         <span class="cov1" title="1">c.handleError(err)
                         return
 </span>                }
         }
 
-        <span class="cov9" title="2937">ctx, session, err := c.server.backend.NewSession(c.ctx, c)
+        <span class="cov9" title="2941">ctx, session, err := c.server.backend.NewSession(c.ctx, c)
         if err != nil </span>{
                 // Instead of the greeting, e.g. 554 for a blocked client (RFC 5321 section 3.1).
                 <span class="cov2" title="3">status := deltasmtp.ErrConnection
@@ -8230,19 +8302,19 @@ func (c *Conn) serve() {
                 c.close(fmt.Errorf("couldn't create session: %w", err))
                 return</span>
         }
-        <span class="cov9" title="2934">c.ctx = ctx
+        <span class="cov9" title="2938">c.ctx = ctx
         c.session = session
         c.logger().DebugContext(c.ctx, "connection is opened")
 </span>
         // run always returns an error when finished, e.g. errQuit
-        <span class="cov9" title="2934">c.handleError(c.run())</span>
+        <span class="cov9" title="2938">c.handleError(c.run())</span>
 }
 
 // newSender returns the writer of a new connection, with the buffer of a
 // closed one if possible.
 func (s *Server) newSender(conn net.Conn) *smtpwriter.Sender {
-        <span class="cov9" title="2943">if sender, ok := s.senders.Get().(*smtpwriter.Sender); ok </span>{
-                <span class="cov7" title="438">sender.Reset(conn)
+        <span class="cov9" title="2947">if sender, ok := s.senders.Get().(*smtpwriter.Sender); ok </span>{
+                <span class="cov7" title="442">sender.Reset(conn)
                 return sender
 </span>        }
         <span class="cov9" title="2505">return smtpwriter.NewSender(conn, s.writerSize)</span>
@@ -8251,8 +8323,8 @@ func (s *Server) newSender(conn net.Conn) *smtpwriter.Sender {
 // newReceiver returns the reader of a new connection, with the buffer of a
 // closed one if possible.
 func (s *Server) newReceiver(conn net.Conn) *smtpreader.Receiver {
-        <span class="cov9" title="2943">if receiver, ok := s.receivers.Get().(*smtpreader.Receiver); ok </span>{
-                <span class="cov7" title="438">receiver.Reset(conn)
+        <span class="cov9" title="2947">if receiver, ok := s.receivers.Get().(*smtpreader.Receiver); ok </span>{
+                <span class="cov7" title="442">receiver.Reset(conn)
                 return receiver
 </span>        }
         <span class="cov9" title="2505">return smtpreader.NewReceiver(conn, s.readerSize, s.maxLineLength, 0)</span>
@@ -8262,11 +8334,11 @@ func (s *Server) newReceiver(conn net.Conn) *smtpreader.Receiver {
 // The connection can't read or write anymore, Close does nothing more than
 // closing it again.
 func (s *Server) releaseBuffers(c *Conn) {
-        <span class="cov9" title="2943">sender, receiver := c.sender, c.receiver
+        <span class="cov9" title="2946">sender, receiver := c.sender, c.receiver
         c.sender, c.receiver = nil, nil
 </span>
         // Drop the connection, a pooled buffer must not keep it alive.
-        <span class="cov9" title="2943">sender.Reset(nil)
+        <span class="cov9" title="2946">sender.Reset(nil)
         receiver.Reset(nil)
         s.senders.Put(sender)
         s.receivers.Put(receiver)
@@ -8274,8 +8346,8 @@ func (s *Server) releaseBuffers(c *Conn) {
 
 // remoteIP returns the remote IP of a TCP connection, or "" for other networks.
 func remoteIP(conn net.Conn) string {
-        <span class="cov8" title="916">if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok </span>{
-                <span class="cov8" title="916">return addr.IP.String()
+        <span class="cov8" title="920">if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok </span>{
+                <span class="cov8" title="920">return addr.IP.String()
 </span>        }
         <span class="cov0" title="0">return ""</span>
 }
@@ -8285,13 +8357,13 @@ func remoteIP(conn net.Conn) string {
 //
 // The address defaults to ":smtp", the network to "tcp".
 func (s *Server) Listen() (net.Listener, error) {
-        <span class="cov7" title="238">network := cmp.Or(s.network, "tcp")
+        <span class="cov7" title="242">network := cmp.Or(s.network, "tcp")
         addr := cmp.Or(s.addr, ":smtp")
 </span>
-        <span class="cov7" title="238">if s.implicitTLS </span>{
+        <span class="cov7" title="242">if s.implicitTLS </span>{
                 <span class="cov2" title="4">return tls.Listen(network, addr, s.tlsConfig)
 </span>        }
-        <span class="cov7" title="234">return net.Listen(network, addr)</span>
+        <span class="cov7" title="238">return net.Listen(network, addr)</span>
 }
 
 // ListenAndServe listens like Listen and then calls Serve to handle requests
@@ -8310,17 +8382,17 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // Close returns any error returned from closing the server's underlying
 // listener(s), or ErrServerClosed if it was closed before.
 func (s *Server) Close() error {
-        <span class="cov8" title="1278">err := s.closeListeners()
+        <span class="cov8" title="1282">err := s.closeListeners()
 </span>
-        <span class="cov8" title="1278">s.locker.Lock()
+        <span class="cov8" title="1282">s.locker.Lock()
         s.closing = true
         for conn := range s.conns </span>{
                 // directly close underlying connection
-                <span class="cov7" title="367">_ = conn.conn.Close()
+                <span class="cov7" title="379">_ = conn.conn.Close()
 </span>        }
-        <span class="cov8" title="1278">s.locker.Unlock()
+        <span class="cov8" title="1282">s.locker.Unlock()
 </span>
-        <span class="cov8" title="1278">return err</span>
+        <span class="cov8" title="1282">return err</span>
 }
 
 // Shutdown gracefully shuts down the server without interrupting any
@@ -8373,23 +8445,23 @@ func retryAccept(err error) bool {
 func (s *Server) closeListeners() error {
         // Under the lock: Close and Shutdown may run concurrently, done must be
         // closed only once.
-        <span class="cov9" title="2282">s.locker.Lock()
+        <span class="cov9" title="2286">s.locker.Lock()
         defer s.locker.Unlock()
 </span>
-        <span class="cov9" title="2282">select </span>{
+        <span class="cov9" title="2286">select </span>{
         case &lt;-s.done:
                 <span class="cov8" title="1025">return ErrServerClosed</span>
         default:
-                <span class="cov8" title="1257">close(s.done)</span>
+                <span class="cov8" title="1261">close(s.done)</span>
         }
 
-        <span class="cov8" title="1257">var err error
+        <span class="cov8" title="1261">var err error
         for _, l := range s.listeners </span>{
-                <span class="cov7" title="256">if lerr := l.Close(); lerr != nil &amp;&amp; err == nil </span>{
+                <span class="cov7" title="260">if lerr := l.Close(); lerr != nil &amp;&amp; err == nil </span>{
                         <span class="cov0" title="0">err = lerr
 </span>                }
         }
-        <span class="cov8" title="1257">return err</span>
+        <span class="cov8" title="1261">return err</span>
 }
 
 // Hostname returns the hostname of the server, used in the greeting and the EHLO/HELO reply.
@@ -8398,7 +8470,7 @@ func (s *Server) Hostname() string {
 </span>}
 </pre>
 		
-		<pre class="file" id="file39" style="display: none">package server
+		<pre class="file" id="file40" style="display: none">package server
 
 import (
         "crypto/tls"
@@ -8414,16 +8486,16 @@ type Option func(*Server)
 // WithLogger sets the logger of the server, a LoggerSession can replace it per
 // session. Defaults to slog.Default().
 func WithLogger(logger *slog.Logger) Option {
-        <span class="cov7" title="259">return func(s *Server) </span>{
-                <span class="cov7" title="259">s.logger = logger
+        <span class="cov7" title="263">return func(s *Server) </span>{
+                <span class="cov7" title="263">s.logger = logger
 </span>        }
 }
 
 // WithBackend sets the backend that creates a session per connection. It is
 // required, Serve returns an error without one.
 func WithBackend(backend Backend) Option {
-        <span class="cov10" title="1317">return func(s *Server) </span>{
-                <span class="cov10" title="1317">s.backend = backend
+        <span class="cov10" title="1325">return func(s *Server) </span>{
+                <span class="cov10" title="1325">s.backend = backend
 </span>        }
 }
 
@@ -8558,8 +8630,8 @@ func WithMaxErrors(maxErrors int) Option {
 
 // WithAddr sets the address Listen listens on. Defaults to ":smtp".
 func WithAddr(addr string) Option {
-        <span class="cov7" title="238">return func(s *Server) </span>{
-                <span class="cov7" title="238">s.addr = addr
+        <span class="cov7" title="242">return func(s *Server) </span>{
+                <span class="cov7" title="242">s.addr = addr
 </span>        }
 }
 
@@ -8629,8 +8701,8 @@ func WithImplicitTLS(implicitTLS bool) Option {
 // WithHostname sets the name of the server used in the greeting and the
 // EHLO/HELO reply. Defaults to "localhost".
 func WithHostname(hostname string) Option {
-        <span class="cov7" title="187">return func(s *Server) </span>{
-                <span class="cov7" title="187">s.hostname = hostname
+        <span class="cov7" title="191">return func(s *Server) </span>{
+                <span class="cov7" title="191">s.hostname = hostname
 </span>        }
 }
 
@@ -8730,7 +8802,7 @@ func WithMTPRIORITYProfile(mtPriorityProfile deltasmtp.PriorityProfile) Option {
 }
 </pre>
 		
-		<pre class="file" id="file40" style="display: none">package deltasmtp
+		<pre class="file" id="file41" style="display: none">package deltasmtp
 
 import (
         "errors"
@@ -8766,15 +8838,15 @@ type StatusError Status
 
 // Err returns s as error, nil if s is nil.
 func (s *Status) Err() error {
-        <span class="cov8" title="52667">if s == nil </span>{
+        <span class="cov8" title="52668">if s == nil </span>{
                 <span class="cov1" title="1">return nil
 </span>        }
-        <span class="cov8" title="52666">return (*StatusError)(s)</span>
+        <span class="cov8" title="52667">return (*StatusError)(s)</span>
 }
 
 // Status returns the reply of e.
 func (e *StatusError) Status() *Status {
-        <span class="cov8" title="27033">return (*Status)(e)
+        <span class="cov8" title="27035">return (*Status)(e)
 </span>}
 
 // Error returns the reply as formatted message.
@@ -8823,10 +8895,10 @@ func (enhCode EnhancedCode) String() string {
 
 // appendPart appends the enhanced code and a space to b, nothing for none.
 func (enhCode EnhancedCode) appendPart(b []byte) []byte {
-        <span class="cov9" title="102978">if enhCode == (EnhancedCode{}) </span>{
-                <span class="cov8" title="34221">return b
+        <span class="cov9" title="102845">if enhCode == (EnhancedCode{}) </span>{
+                <span class="cov8" title="34254">return b
 </span>        }
-        <span class="cov8" title="68757">b = strconv.AppendInt(b, int64(enhCode[0]), 10)
+        <span class="cov8" title="68591">b = strconv.AppendInt(b, int64(enhCode[0]), 10)
         b = append(b, '.')
         b = strconv.AppendInt(b, int64(enhCode[1]), 10)
         b = append(b, '.')
@@ -8836,7 +8908,7 @@ func (enhCode EnhancedCode) appendPart(b []byte) []byte {
 
 // NewStatusLines creates a new status with multiple message lines.
 func NewStatusLines(code int, enhCode EnhancedCode, msg []string) *Status {
-        <span class="cov5" title="749">return &amp;Status{
+        <span class="cov5" title="753">return &amp;Status{
                 Code:         code,
                 EnhancedCode: enhCode,
                 Lines:        msg,
@@ -8846,7 +8918,7 @@ func NewStatusLines(code int, enhCode EnhancedCode, msg []string) *Status {
 // NewStatus creates a new status with a single message line.
 func NewStatus(code int, enhCode EnhancedCode, msg string) *Status {
         // The status and its line in one allocation instead of two.
-        <span class="cov8" title="61086">s := &amp;struct {
+        <span class="cov8" title="61091">s := &amp;struct {
                 Status
                 line [1]string
         }{line: [1]string{msg}}
@@ -8893,44 +8965,44 @@ func (s *Status) String() string {
 // A CR or LF in a line is written as space, it would end the line and inject
 // a reply (e.g. from a queue id or a backend's text).
 func (s *Status) WriteTo(w io.Writer) (int64, error) {
-        <span class="cov9" title="96603">lines := s.Lines
+        <span class="cov9" title="96446">lines := s.Lines
         if len(lines) == 0 </span>{
                 <span class="cov1" title="1">lines = noLines
 </span>        }
 
-        <span class="cov9" title="96603">var n int64
+        <span class="cov9" title="96446">var n int64
         for i, m := range lines </span>{
-                <span class="cov9" title="101481">var b []byte
+                <span class="cov9" title="101348">var b []byte
                 if ab, ok := w.(interface{ AvailableBuffer() []byte }); ok </span>{
-                        <span class="cov9" title="101478">b = ab.AvailableBuffer()
+                        <span class="cov9" title="101345">b = ab.AvailableBuffer()
 </span>                }
-                <span class="cov9" title="101481">b = strconv.AppendInt(b, int64(s.Code), 10)
+                <span class="cov9" title="101348">b = strconv.AppendInt(b, int64(s.Code), 10)
 </span>                // RFC 5321 permits omitting the space when there is no text, but
                 // RFC 4954 requires it for the 334 challenge and net/textproto
                 // rejects any reply shorter than four bytes. Always emit it.
-                <span class="cov9" title="101481">if i == len(lines)-1 </span>{
-                        <span class="cov9" title="96603">b = append(b, ' ')
+                <span class="cov9" title="101348">if i == len(lines)-1 </span>{
+                        <span class="cov9" title="96446">b = append(b, ' ')
 </span>                } else {
-                        <span class="cov7" title="4878">b = append(b, '-')
+                        <span class="cov7" title="4902">b = append(b, '-')
 </span>                }
-                <span class="cov9" title="101481">b = s.EnhancedCode.appendPart(b)
+                <span class="cov9" title="101348">b = s.EnhancedCode.appendPart(b)
                 b = appendLine(b, m)
                 b = append(b, '\r', '\n')
 </span>
-                <span class="cov9" title="101481">p, err := w.Write(b)
+                <span class="cov9" title="101348">p, err := w.Write(b)
                 n += int64(p)
                 if err != nil </span>{
-                        <span class="cov6" title="3058">return n, err
+                        <span class="cov6" title="3632">return n, err
 </span>                }
         }
 
-        <span class="cov9" title="93545">return n, nil</span>
+        <span class="cov9" title="92814">return n, nil</span>
 }
 
 // appendLine appends line to b with every CR and LF replaced by a space.
 func appendLine(b []byte, line string) []byte {
-        <span class="cov9" title="101481">if !strings.ContainsAny(line, "\r\n") </span>{
-                <span class="cov9" title="101480">return append(b, line...)
+        <span class="cov9" title="101348">if !strings.ContainsAny(line, "\r\n") </span>{
+                <span class="cov9" title="101347">return append(b, line...)
 </span>        }
         <span class="cov1" title="1">for i := range len(line) </span>{
                 <span class="cov3" title="38">if ch := line[i]; ch == '\r' || ch == '\n' </span>{
@@ -8956,7 +9028,7 @@ func (s *Status) LogValue() slog.Value {
 </span>}
 </pre>
 		
-		<pre class="file" id="file41" style="display: none">package tester
+		<pre class="file" id="file42" style="display: none">package tester
 
 import (
         "io"
@@ -9006,7 +9078,7 @@ func (b *Buffer) Read(p []byte) (n int, err error) {
 func NewBuffer(buf []byte) io.Reader { <span class="cov7" title="5">return &amp;Buffer{buf: buf} }</span>
 </pre>
 		
-		<pre class="file" id="file42" style="display: none">package tester
+		<pre class="file" id="file43" style="display: none">package tester
 
 import (
         "crypto/rand"
@@ -9057,7 +9129,7 @@ func GenX509KeyPair(domain string) (tls.Certificate, error) {
 }
 </pre>
 		
-		<pre class="file" id="file43" style="display: none">package tester
+		<pre class="file" id="file44" style="display: none">package tester
 
 import (
         "bytes"
@@ -9122,7 +9194,7 @@ func (FakeConn) SetReadDeadline(time.Time) error { <span class="cov0" title="0">
 func (FakeConn) SetWriteDeadline(time.Time) error { <span class="cov0" title="0">return nil }</span>
 </pre>
 		
-		<pre class="file" id="file44" style="display: none">package tester
+		<pre class="file" id="file45" style="display: none">package tester
 
 import (
         "bufio"
@@ -9270,7 +9342,7 @@ func (f *FakeServer) serve(s *FakeSession) {
 }
 </pre>
 		
-		<pre class="file" id="file45" style="display: none">package tester
+		<pre class="file" id="file46" style="display: none">package tester
 
 import "strings"
 
@@ -9294,7 +9366,7 @@ func LookupKey(f string, r []string) string {
 </span>}
 </pre>
 		
-		<pre class="file" id="file46" style="display: none">// Package testserver implements a simple SMTP server for testing. All
+		<pre class="file" id="file47" style="display: none">// Package testserver implements a simple SMTP server for testing. All
 // received mails are saved in a sync.Map with a key:
 //
 //        From+Recipient1+Recipient2
@@ -9410,7 +9482,7 @@ func (s *Session) Reset(ctx context.Context, _ bool) (context.Context, error) {
 
 // Close implements server.Session.
 func (s *Session) Close(_ context.Context, _ error) {
-        <span class="cov4" title="83">s.mail = &amp;tester.Mail{}
+        <span class="cov4" title="82">s.mail = &amp;tester.Mail{}
 </span>}
 
 // Mail implements server.Session, it calls Backend.Mail if set.
