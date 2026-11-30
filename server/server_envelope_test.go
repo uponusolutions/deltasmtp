@@ -395,3 +395,25 @@ func TestServerXOORG(t *testing.T) {
 	require.NotNil(t, val)
 	require.Equal(t, "test.com", *val)
 }
+
+// A path longer than RFC 5321 section 4.5.3.1 allows is rejected with 501 Path
+// too long (section 4.5.3.1.10), the session goes on.
+func TestServer_pathTooLong(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+	long := strings.Repeat("l", 65) + "@example.org"
+
+	expect(t, c, scanner, "MAIL FROM:<"+long+">", "501 5.5.4 Path too long")
+	expect(t, c, scanner, "VRFY <"+long+">", "501 5.5.4 Path too long")
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<"+long+">", "501 5.5.4 Path too long")
+	expect(t, c, scanner, "RCPT TO:<"+strings.Repeat("l", 64)+"@example.org>", "250 ")
+}
+
+// Every ESMTP parameter may be given once.
+func TestServer_duplicateParameter(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil)
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov> SIZE=10 SIZE=20", "501 5.5.4 ")
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov> SIZE=10", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk> RRVS=2020-01-01T00:00:00Z rrvs=2020-01-01T00:00:00Z", "501 5.5.4 ")
+}

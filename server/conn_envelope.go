@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -222,7 +223,7 @@ func (c *Conn) handleRcpt(arg string) error {
 	p := parse.Parser{S: strings.TrimSpace(arg)}
 	recipient, err := p.ForwardPath()
 	if err != nil {
-		return deltasmtp.ErrRcptSyntax
+		return pathError(err, deltasmtp.ErrRcptSyntax)
 	}
 	if !c.tx.smtputf8 && !parse.IsASCII(recipient) {
 		return deltasmtp.ErrNonASCIIRecipient
@@ -322,11 +323,20 @@ func handleRcptRRVS(server *Server, opts *deltasmtp.RcptOptions, value string) e
 	return nil
 }
 
+// pathError returns the rejection of a path the parser failed on with err:
+// deltasmtp.ErrPathTooLong for a too long one, otherwise syntax.
+func pathError(err error, syntax *deltasmtp.StatusError) error {
+	if errors.Is(err, deltasmtp.ErrPathTooLong) {
+		return deltasmtp.ErrPathTooLong
+	}
+	return syntax
+}
+
 func (c *Conn) handleVrfy(arg string) error {
 	p := parse.Parser{S: strings.TrimSpace(arg)}
 	vrfy, err := p.Path()
 	if err != nil {
-		return deltasmtp.ErrVrfySyntax
+		return pathError(err, deltasmtp.ErrVrfySyntax)
 	}
 	var argsBuf [8]parse.Arg
 	args, err := parse.Args(argsBuf[:0], p.S)

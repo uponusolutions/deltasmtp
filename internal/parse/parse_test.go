@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -263,5 +264,61 @@ func TestCheckNotifySet(t *testing.T) {
 	}
 	for _, v := range invalid {
 		assert.Error(t, CheckNotifySet(v), v)
+	}
+}
+
+// Every parameter may be given once, keys are compared case-insensitively.
+func TestArgsDuplicate(t *testing.T) {
+	var buf [8]Arg
+	for _, s := range []string{"SIZE=1 SIZE=2", "SMTPUTF8 smtputf8", "BODY=7BIT SIZE=1 body=8BITMIME"} {
+		_, err := Args(buf[:0], s)
+		require.Error(t, err, s)
+	}
+
+	// Only the args of s are checked, not the ones already in the slice.
+	args, err := Args([]Arg{{Key: "SIZE"}}, "SIZE=1")
+	require.NoError(t, err)
+	assert.Len(t, args, 2)
+}
+
+// The limits of RFC 5321 section 4.5.3.1: 64 octets for the local-part, 256
+// for the path (254 for the mailbox without angle brackets).
+func TestMailboxLength(t *testing.T) {
+	// domain of n octets, labels of at most 63 octets
+	domain := func(n int) string {
+		var d []string
+		for n > 0 {
+			l := min(n, 63)
+			if n-l == 1 { // no empty label after the dot
+				l--
+			}
+			d = append(d, strings.Repeat("d", l))
+			n -= l + 1
+		}
+		return strings.Join(d, ".")
+	}
+
+	longest := strings.Repeat("l", 64) + "@" + domain(254-65)
+	require.Len(t, longest, 254)
+	for _, mbox := range []string{
+		strings.Repeat("l", 64) + "@example.org",
+		longest,
+		"<" + longest + ">",
+		`"` + strings.Repeat("l", 61) + ` "@example.org`, // 64 octets with the quotes
+	} {
+		p := Parser{mbox}
+		_, err := p.Path()
+		require.NoError(t, err, mbox)
+	}
+
+	for _, mbox := range []string{
+		strings.Repeat("l", 65) + "@example.org",
+		`"` + strings.Repeat("l", 62) + ` "@example.org`,
+		"a" + longest,
+		"<l@" + domain(253) + ">",
+	} {
+		p := Parser{mbox}
+		_, err := p.Path()
+		require.ErrorIs(t, err, deltasmtp.ErrPathTooLong, mbox)
 	}
 }

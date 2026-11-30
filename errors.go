@@ -47,6 +47,10 @@ var (
 	// ErrNoParameters is returned if RSET, QUIT or STARTTLS is sent with
 	// parameters, none are allowed (RFC 5321 section 4.1.1, RFC 3207 section 4).
 	ErrNoParameters = newStatusError(501, EnhancedCode{5, 5, 4}, "Syntax error, no parameters allowed")
+	// ErrPathTooLong is returned if an address exceeds the limits of RFC 5321
+	// section 4.5.3.1: 64 octets for the local-part, 256 for the path. The reply
+	// is the one of section 4.5.3.1.10.
+	ErrPathTooLong = newStatusError(501, EnhancedCode{5, 5, 4}, "Path too long")
 	// ErrBadSequence is returned if a command is invalid at this point.
 	ErrBadSequence = newStatusError(503, EnhancedCode{5, 5, 1}, "Bad sequence of commands")
 	// ErrHeloArgRequired is returned if HELO or EHLO is sent without an argument.

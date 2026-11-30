@@ -64,10 +64,12 @@ type Arg struct {
 //
 // The pairs are appended to args. A caller passing a slice of an array on its
 // stack, e.g. buf[:0] of a [8]Arg, parses the usual arguments without allocating.
+// A repeated key is an error, every parameter is given at most once.
 func Args(args []Arg, s string) ([]Arg, error) {
 	if len(s) == 0 {
 		return args, nil
 	}
+	start := len(args) // only the args of s are checked for duplicates
 
 	// Only a space is an allowed separator, strings.Fields would accept all Unicode whitespace.
 	for arg := range strings.SplitSeq(s, " ") {
@@ -78,7 +80,14 @@ func Args(args []Arg, s string) ([]Arg, error) {
 		if strings.IndexByte(value, '=') >= 0 {
 			return nil, fmt.Errorf("failed to parse arg string: %q", arg)
 		}
-		args = append(args, Arg{Key: strings.ToUpper(key), Value: value})
+		key = strings.ToUpper(key)
+		// A few args at most, a linear search is cheaper than a map.
+		for _, a := range args[start:] {
+			if a.Key == key {
+				return nil, fmt.Errorf("duplicate arg %q", key)
+			}
+		}
+		args = append(args, Arg{Key: key, Value: value})
 	}
 	return args, nil
 }
@@ -220,11 +229,22 @@ func (p *Parser) adl() error {
 	}
 }
 
+// Limits of RFC 5321 section 4.5.3.1: a Local-part has at most 64 octets
+// (4.5.3.1.1), a Path at most 256 (4.5.3.1.3), so a Mailbox without the angle
+// brackets at most 254. That also bounds the Domain below its 255 (4.5.3.1.2).
+const (
+	maxLocalPart = 64
+	maxMailbox   = 256 - len("<>")
+)
+
 // Mailbox parses a Mailbox (RFC 5321 section 4.1.2, extended by RFC 6531
 // section 3.3 for SMTPUTF8):
 //
 //	Mailbox    = Local-part "@" ( Domain / address-literal )
 //	Local-part = Dot-string / Quoted-string
+//
+// A local-part or mailbox longer than the limits of RFC 5321 section 4.5.3.1,
+// measured in canonical form, is rejected with deltasmtp.ErrPathTooLong.
 //
 // The returned mailbox is in canonical form: a quoted local-part whose
 // content is a valid Dot-string is returned unquoted (both forms are
@@ -254,6 +274,10 @@ func (p *Parser) Mailbox() (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("in domain: %w", err)
 		}
+	}
+
+	if len(localPart) > maxLocalPart || len(localPart)+1+len(domain) > maxMailbox {
+		return "", deltasmtp.ErrPathTooLong
 	}
 
 	// Usually the parsed text is in canonical form already, it is returned as
