@@ -9,7 +9,11 @@ import (
 	"strings"
 )
 
-// EnhancedCode is the SMTP enhanced code
+// EnhancedCode is the SMTP enhanced status code (RFC 3463), e.g. {5, 1, 1}.
+// The zero value EnhancedCode{} means none, the reply is written without one.
+//
+// Note that RFC 2034 requires an enhanced code to be included in all 2xx, 4xx
+// and 5xx responses.
 type EnhancedCode [3]int
 
 // Status is a reply of the server: the reply code, enhanced status code (if
@@ -46,35 +50,48 @@ func (e *StatusError) Error() string {
 	return e.Status().String()
 }
 
-// IsReply reports whether err is, or wraps, a reply of the server (a *StatusError). Such an
-// error leaves the connection in sync, any other non-nil error (I/O, timeout, malformed
-// reply) doesn't. It is false for a nil err.
-func IsReply(err error) bool {
+// Permanent reports whether the reply is a permanent failure (5xx), see
+// Failure.Permanent.
+func (e *StatusError) Permanent() bool {
+	return e.Code/100 == 5
+}
+
+// IsStatusError reports whether err is, or wraps, a *StatusError, e.g. a reply of the
+// server rejecting a command. It is false for a nil err.
+//
+// On the client such an error leaves the connection in sync, unlike any other non-nil
+// error (I/O, timeout, malformed reply), except for a 421 reply: the server closes the
+// connection (RFC 5321 section 3.8), so the client closes it as well.
+func IsStatusError(err error) bool {
 	_, ok := errors.AsType[*StatusError](err)
 	return ok
 }
 
-// NoEnhancedCode is used to indicate that enhanced error code should not be
-// included in response.
-//
-// Note that RFC 2034 requires an enhanced code to be included in all 2xx, 4xx
-// and 5xx responses.
-var NoEnhancedCode = EnhancedCode{0, 0, 0}
-
-// ToPart returns the part of the string after the code
-// which is defined by the enhanced code with the trailing whitespace.
-// E.g. "5.1.1 " or "5.7.26 " (RFC 3463: subject and detail have up to 3 digits).
-func (enhCode EnhancedCode) ToPart() []byte {
-	if enhCode == NoEnhancedCode {
-		return nil
+// StatusCode returns the reply code of err if it is, or wraps, a *StatusError,
+// otherwise 0 (also for a nil err).
+func StatusCode(err error) int {
+	if st, ok := errors.AsType[*StatusError](err); ok {
+		return st.Code
 	}
-	// 10 is the longest valid code with the trailing space, e.g. "5.123.123 ".
-	return enhCode.appendPart(make([]byte, 0, 10))
+	return 0
 }
 
-// appendPart appends ToPart to b, nothing for NoEnhancedCode.
+// String returns the enhanced code as written in a reply, e.g. "5.1.1" or
+// "5.7.26" (RFC 3463: subject and detail have up to 3 digits), "" for none
+// (the zero value).
+func (enhCode EnhancedCode) String() string {
+	if enhCode == (EnhancedCode{}) {
+		return ""
+	}
+	// 10 is the longest valid code with the trailing space, e.g. "5.123.123 ".
+	var buf [10]byte
+	b := enhCode.appendPart(buf[:0])
+	return string(b[:len(b)-1])
+}
+
+// appendPart appends the enhanced code and a space to b, nothing for none.
 func (enhCode EnhancedCode) appendPart(b []byte) []byte {
-	if enhCode == NoEnhancedCode {
+	if enhCode == (EnhancedCode{}) {
 		return b
 	}
 	b = strconv.AppendInt(b, int64(enhCode[0]), 10)
@@ -85,8 +102,8 @@ func (enhCode EnhancedCode) appendPart(b []byte) []byte {
 	return append(b, ' ')
 }
 
-// NewStatusM creates a new status with multiple message lines.
-func NewStatusM(code int, enhCode EnhancedCode, msg []string) *Status {
+// NewStatusLines creates a new status with multiple message lines.
+func NewStatusLines(code int, enhCode EnhancedCode, msg []string) *Status {
 	return &Status{
 		Code:         code,
 		EnhancedCode: enhCode,
@@ -94,8 +111,8 @@ func NewStatusM(code int, enhCode EnhancedCode, msg []string) *Status {
 	}
 }
 
-// NewStatusS creates a new status with a single message line.
-func NewStatusS(code int, enhCode EnhancedCode, msg string) *Status {
+// NewStatus creates a new status with a single message line.
+func NewStatus(code int, enhCode EnhancedCode, msg string) *Status {
 	// The status and its line in one allocation instead of two.
 	s := &struct {
 		Status
@@ -129,8 +146,8 @@ func (s *Status) Text() string {
 // Important: Should not be used for sending a response.
 func (s *Status) String() string {
 	base := fmt.Sprintf("%03d", s.Code)
-	if s.EnhancedCode != NoEnhancedCode {
-		base += fmt.Sprintf(" %d.%d.%d", s.EnhancedCode[0], s.EnhancedCode[1], s.EnhancedCode[2])
+	if s.EnhancedCode != (EnhancedCode{}) {
+		base += " " + s.EnhancedCode.String()
 	}
 	if len(s.Lines) > 0 {
 		return base + " " + s.Text()
@@ -138,17 +155,12 @@ func (s *Status) String() string {
 	return base
 }
 
-// StatusWriter is an interface which needs to be implemented by a writer to be used by Status.WriteTo.
-type StatusWriter interface {
-	io.ByteWriter
-	io.StringWriter
-	io.Writer
-}
-
-// WriteTo writes the smtp status reply. Every line is appended to the free
-// buffer of w if it has one (e.g. bufio.Writer) and written at once, so
-// writing a reply doesn't allocate.
-func (s *Status) WriteTo(w StatusWriter) (int64, error) {
+// WriteTo writes the smtp status reply, it implements io.WriterTo. Every line
+// is appended to the free buffer of w if it has one (AvailableBuffer, e.g.
+// bufio.Writer) and written at once, so writing a reply doesn't allocate.
+// A CR or LF in a line is written as space, it would end the line and inject
+// a reply (e.g. from a queue id or a backend's text).
+func (s *Status) WriteTo(w io.Writer) (int64, error) {
 	lines := s.Lines
 	if len(lines) == 0 {
 		lines = noLines
@@ -170,7 +182,7 @@ func (s *Status) WriteTo(w StatusWriter) (int64, error) {
 			b = append(b, '-')
 		}
 		b = s.EnhancedCode.appendPart(b)
-		b = append(b, m...)
+		b = appendLine(b, m)
 		b = append(b, '\r', '\n')
 
 		p, err := w.Write(b)
@@ -183,6 +195,21 @@ func (s *Status) WriteTo(w StatusWriter) (int64, error) {
 	return n, nil
 }
 
+// appendLine appends line to b with every CR and LF replaced by a space.
+func appendLine(b []byte, line string) []byte {
+	if !strings.ContainsAny(line, "\r\n") {
+		return append(b, line...)
+	}
+	for i := range len(line) {
+		if ch := line[i]; ch == '\r' || ch == '\n' {
+			b = append(b, ' ')
+		} else {
+			b = append(b, ch)
+		}
+	}
+	return b
+}
+
 // noLines is written for a status without a line, a reply has at least one.
 var noLines = []string{""}
 
@@ -191,7 +218,7 @@ var noLines = []string{""}
 func (s *Status) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int("code", s.Code),
-		slog.String("enhCode", fmt.Sprintf("%d.%d.%d", s.EnhancedCode[0], s.EnhancedCode[1], s.EnhancedCode[2])),
+		slog.String("enhCode", s.EnhancedCode.String()),
 		slog.String("text", s.Text()),
 	)
 }

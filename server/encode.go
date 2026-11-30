@@ -11,8 +11,8 @@ import (
 	"github.com/uponusolutions/deltasmtp/internal/parse"
 )
 
-// Parses the BY argument defined in RFC2852 section 4.
-// Returns pointer to options or nil if invalid.
+// parseDeliverByArgument parses the BY argument (RFC 2852 section 4), nil if
+// it is malformed.
 func parseDeliverByArgument(arg string) *deltasmtp.DeliverByOptions {
 	secondsStr, modeStr, ok := strings.Cut(arg, ";")
 	if !ok {
@@ -36,6 +36,8 @@ func parseDeliverByArgument(arg string) *deltasmtp.DeliverByOptions {
 	}
 }
 
+// decodeSASLResponse decodes a base64 SASL response, "=" is the empty initial
+// response (RFC 4954 section 4).
 func decodeSASLResponse(s string) ([]byte, error) {
 	if s == "=" {
 		return []byte{}, nil
@@ -43,36 +45,42 @@ func decodeSASLResponse(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
-// This regexp matches 'hexchar' token defined in
-// https://tools.ietf.org/html/rfc4954#section-8 however it is intentionally
-// relaxed by requiring only '+' to be present.  It allows us to detect
-// malformed values such as +A or +HH and report them appropriately.
-var hexcharRe = regexp.MustCompile(`\+[0-9A-F]?[0-9A-F]?`)
-
+// decodeXtext decodes the xtext form of RFC 3461 section 4: every hexchar
+// "+" 2(HEXDIG upper case) is an octet, e.g. "+C3+A4" is "ä".
 func decodeXtext(val string) (string, error) {
 	if !strings.Contains(val, "+") {
 		return val, nil
 	}
 
-	var replaceErr error
-	decoded := hexcharRe.ReplaceAllStringFunc(val, func(match string) string {
-		if len(match) != 3 {
-			replaceErr = errors.New("incomplete hexchar")
-			return ""
+	b := make([]byte, 0, len(val))
+	for i := 0; i < len(val); i++ {
+		if val[i] != '+' {
+			b = append(b, val[i])
+			continue
 		}
-		char, err := strconv.ParseInt(match, 16, 8)
-		if err != nil {
-			replaceErr = err
-			return ""
+		if i+2 >= len(val) {
+			return "", errors.New("incomplete hexchar")
 		}
-
-		return string(rune(char))
-	})
-	if replaceErr != nil {
-		return "", replaceErr
+		hi, okHi := upperHexValue(val[i+1])
+		lo, okLo := upperHexValue(val[i+2])
+		if !okHi || !okLo {
+			return "", errors.New("malformed hexchar " + val[i:i+3])
+		}
+		b = append(b, hi<<4|lo)
+		i += 2
 	}
+	return string(b), nil
+}
 
-	return decoded, nil
+// upperHexValue returns the value of the upper case hex digit ch.
+func upperHexValue(ch byte) (byte, bool) {
+	switch {
+	case '0' <= ch && ch <= '9':
+		return ch - '0', true
+	case 'A' <= ch && ch <= 'F':
+		return ch - 'A' + 10, true
+	}
+	return 0, false
 }
 
 // This regexp matches 'EmbeddedUnicodeChar' token defined in
@@ -83,7 +91,7 @@ func decodeXtext(val string) (string, error) {
 // So it allows us to detect malformed values and report them appropriately.
 var eUOrDCharRe = regexp.MustCompile(`\\x[{][0-9A-F]+[}]|[[:cntrl:] \\+=]`)
 
-// Decodes the utf-8-addr-xtext or the utf-8-addr-unitext form.
+// decodeUTF8AddrXtext decodes the utf-8-addr-xtext or the utf-8-addr-unitext form.
 func decodeUTF8AddrXtext(val string) (string, error) {
 	var replaceErr error
 	decoded := eUOrDCharRe.ReplaceAllStringFunc(val, func(match string) string {
@@ -98,60 +106,26 @@ func decodeUTF8AddrXtext(val string) (string, error) {
 			replaceErr = err
 			return ""
 		}
+		var valid bool
 		switch len(hexpoint) {
 		case 2:
-			switch {
 			// all xtext-specials
-			case 0x01 <= char && char <= 0x09 ||
-				0x11 <= char && char <= 0x19 ||
-				char == 0x10 || char == 0x20 ||
-				char == 0x2B || char == 0x3D || char == 0x7F:
-			// 2-digit forms
-			case char == 0x5C || 0x80 <= char && char <= 0xFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 3-digit forms
+			valid = 0x01 <= char && char <= 0x09 ||
+				0x10 <= char && char <= 0x19 ||
+				char == 0x20 || char == 0x2B || char == 0x3D || char == 0x7F ||
+				// the other 2-digit forms
+				char == 0x5C || 0x80 <= char && char <= 0xFF
 		case 3:
-			switch {
-			case 0x100 <= char && char <= 0xFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 4-digit forms excluding surrogate
-		case 4:
-			switch {
-			case 0x1000 <= char && char <= 0xD7FF:
-			case 0xE000 <= char && char <= 0xFFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 5-digit forms
+			valid = 0x100 <= char && char <= 0xFFF
+		case 4: // excluding surrogates
+			valid = 0x1000 <= char && char <= 0xD7FF || 0xE000 <= char && char <= 0xFFFF
 		case 5:
-			switch {
-			case 0x1_0000 <= char && char <= 0xF_FFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// 6-digit forms
+			valid = 0x1_0000 <= char && char <= 0xF_FFFF
 		case 6:
-			switch {
-			case 0x10_0000 <= char && char <= 0x10_FFFF:
-				// This space is intentionally left blank
-			default:
-				replaceErr = errors.New("illegal hexpoint:" + hexpoint)
-				return ""
-			}
-		// the other invalid forms
-		default:
+			valid = 0x10_0000 <= char && char <= 0x10_FFFF
+		default: // the other invalid forms
+		}
+		if !valid {
 			replaceErr = errors.New("illegal hexpoint:" + hexpoint)
 			return ""
 		}

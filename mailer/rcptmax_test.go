@@ -48,7 +48,7 @@ func TestSendRcptMax(t *testing.T) {
 					be.Rcpt = backend.Rcpt
 					addr := startServer(t, be, server.WithEnableCHUNKING(chunking), server.WithMaxRecipients(2))
 
-					m := New(withTestServer(addr), WithBasic(client.WithPipelining(pipelining)))
+					m := New(withTestServer(addr), WithBasic(client.WithEnablePIPELINING(pipelining)))
 					t.Cleanup(func() { _ = m.Disconnect() })
 
 					res, err := send(t.Context(), m)
@@ -107,7 +107,7 @@ func TestSendTooManyRecipients(t *testing.T) {
 				addr := startServer(t, be, server.WithEnableCHUNKING(chunking), server.WithMaxRecipients(0))
 
 				res, err := Send(t.Context(), from, rcpts, msg, withTestServer(addr),
-					WithMaxRecipients(0), WithBasic(client.WithPipelining(pipelining)))
+					WithMaxRecipients(0), WithBasic(client.WithEnablePIPELINING(pipelining)))
 				require.NoError(t, err)
 				requireSplit(t, be, res, from, msg, want)
 
@@ -145,7 +145,7 @@ func TestSendTooManyRecipientsAcceptedAfter(t *testing.T) {
 			}
 			be.Rcpt = func(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
 				if to == "c@x.org" && mails.Load() == 1 {
-					return deltasmtp.NewStatusS(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err()
+					return deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err()
 				}
 				if to == "d@x.org" {
 					delivered.Add(1)
@@ -155,7 +155,7 @@ func TestSendTooManyRecipientsAcceptedAfter(t *testing.T) {
 			addr := startServer(t, be, server.WithMaxRecipients(0))
 
 			res, err := Send(t.Context(), from, rcpts, msg, withTestServer(addr),
-				WithMaxRecipients(0), WithBasic(client.WithPipelining(pc.pipelining)))
+				WithMaxRecipients(0), WithBasic(client.WithEnablePIPELINING(pc.pipelining)))
 			require.NoError(t, err)
 			requireSplit(t, be, res, from, msg, pc.want)
 			assert.EqualValues(t, 1, delivered.Load(), "d@x.org must be sent once")
@@ -169,7 +169,7 @@ func TestSendTooManyRecipientsAcceptedAfter(t *testing.T) {
 func TestSendTooManyRecipientsLearned(t *testing.T) {
 	var sent atomic.Int32
 	addr := startServer(t, postfixBackend(nil, &sent), server.WithMaxRecipients(0))
-	m := New(withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithPipelining(false)))
+	m := New(withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithEnablePIPELINING(false)))
 	t.Cleanup(func() { _ = m.Disconnect() })
 
 	rcpts := []string{"a@x.org", "b@x.org", "c@x.org"}
@@ -203,12 +203,12 @@ func TestTooManyRcpts(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{deltasmtp.NewStatusS(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err(), true},
-		{deltasmtp.NewStatusS(452, deltasmtp.NoEnhancedCode, "Too many recipients").Err(), true},
-		{deltasmtp.NewStatusS(552, deltasmtp.EnhancedCode{5, 5, 3}, "Too many recipients").Err(), true},
-		{deltasmtp.NewStatusS(452, deltasmtp.EnhancedCode{4, 2, 2}, "Mailbox full").Err(), false},
-		{deltasmtp.NewStatusS(552, deltasmtp.NoEnhancedCode, "Too much mail data").Err(), false},
-		{deltasmtp.NewStatusS(550, deltasmtp.EnhancedCode{5, 1, 1}, "Unknown user").Err(), false},
+		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err(), true},
+		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{}, "Too many recipients").Err(), true},
+		{deltasmtp.NewStatus(552, deltasmtp.EnhancedCode{5, 5, 3}, "Too many recipients").Err(), true},
+		{deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 2, 2}, "Mailbox full").Err(), false},
+		{deltasmtp.NewStatus(552, deltasmtp.EnhancedCode{}, "Too much mail data").Err(), false},
+		{deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "Unknown user").Err(), false},
 		{client.ErrRefused, false},
 	} {
 		assert.Equal(t, tc.want, tooManyRcpts(tc.err), tc.err.Error())
@@ -234,7 +234,7 @@ func postfixBackend(mails, rcpts *atomic.Int32) *testserver.Backend {
 			return err
 		}
 		if accepted.Load() >= 2 {
-			return deltasmtp.NewStatusS(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err()
+			return deltasmtp.NewStatus(452, deltasmtp.EnhancedCode{4, 5, 3}, "Error: too many recipients").Err()
 		}
 		accepted.Add(1)
 		return nil
@@ -337,7 +337,7 @@ func TestMaxTransactionsRejected(t *testing.T) {
 // startServer starts a test server with be and returns its address.
 func startServer(t *testing.T, be *testserver.Backend, opts ...server.Option) string {
 	t.Helper()
-	srv := testserver.Standard(append([]server.Option{serverTLS, server.WithBackend(be)}, opts...)...)
+	srv := testserver.Standard(append([]server.Option{serverBase, server.WithBackend(be)}, opts...)...)
 	l, err := srv.Listen()
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(context.Background(), l) }()

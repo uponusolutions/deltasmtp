@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -84,10 +85,7 @@ func Args(args []Arg, s string) ([]Arg, error) {
 
 // HelloArgument parses helo argument
 func HelloArgument(arg string) (string, error) {
-	domain := arg
-	if idx := strings.IndexRune(arg, ' '); idx >= 0 {
-		domain = arg[:idx]
-	}
+	domain, _, _ := strings.Cut(arg, " ")
 	if domain == "" {
 		return "", errors.New("invalid domain")
 	}
@@ -183,6 +181,24 @@ func (p *Parser) Path() (string, error) {
 	p.S, _ = strings.CutPrefix(p.S, " ")
 
 	return mbox, nil
+}
+
+// Postmaster is the reserved recipient without domain every SMTP server must
+// accept (RFC 5321 section 4.1.1.3), returned by ForwardPath for "<Postmaster>".
+const Postmaster = "Postmaster"
+
+// ForwardPath parses the argument of RCPT TO (RFC 5321 section 4.1.1.3):
+//
+//	"<Postmaster>" / "<Postmaster@" Domain ">" / Forward-path
+//
+// The reserved "<Postmaster>" (case-insensitive) is returned as Postmaster,
+// anything else is parsed by Path.
+func (p *Parser) ForwardPath() (string, error) {
+	if rest, ok := CutPrefixFold(p.S, "<"+Postmaster+">"); ok && (rest == "" || rest[0] == ' ') {
+		p.S, _ = strings.CutPrefix(rest, " ")
+		return Postmaster, nil
+	}
+	return p.Path()
 }
 
 // adl parses the remainder of an A-d-l (the leading '@' has been consumed)
@@ -460,26 +476,27 @@ func IsPrintableASCII(val string) bool {
 	return true
 }
 
-// CheckNotifySet checks if a DSNNotify array isn't malformed.
+var errMalformedNotify = errors.New("malformed NOTIFY parameter value")
+
+// CheckNotifySet checks if a DSNNotify array isn't malformed: known values
+// without duplicates, NEVER only on its own.
 func CheckNotifySet(values []deltasmtp.DSNNotify) error {
 	if len(values) == 0 {
-		return errors.New("malformed NOTIFY parameter value")
+		return errMalformedNotify
 	}
 
-	seen := map[deltasmtp.DSNNotify]struct{}{}
-	for _, val := range values {
+	for i, val := range values {
 		switch val {
 		case deltasmtp.DSNNotifyNever, deltasmtp.DSNNotifyDelayed, deltasmtp.DSNNotifyFailure, deltasmtp.DSNNotifySuccess:
-			if _, ok := seen[val]; ok {
-				return errors.New("malformed NOTIFY parameter value")
-			}
 		default:
-			return errors.New("malformed NOTIFY parameter value")
+			return errMalformedNotify
 		}
-		seen[val] = struct{}{}
+		if slices.Contains(values[:i], val) {
+			return errMalformedNotify
+		}
 	}
-	if _, ok := seen[deltasmtp.DSNNotifyNever]; ok && len(seen) > 1 {
-		return errors.New("malformed NOTIFY parameter value")
+	if len(values) > 1 && slices.Contains(values, deltasmtp.DSNNotifyNever) {
+		return errMalformedNotify
 	}
 
 	return nil

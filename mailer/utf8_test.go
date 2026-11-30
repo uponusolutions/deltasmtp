@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/server"
 	"github.com/uponusolutions/deltasmtp/tester/testserver"
 )
@@ -21,10 +20,10 @@ func utf8Server(t *testing.T) (string, *atomic.Bool) {
 	var utf8 atomic.Bool
 	be := testserver.NewBackend()
 	be.Mail = func(_ context.Context, _ string, opts *deltasmtp.MailOptions) error {
-		utf8.Store(opts.UTF8)
+		utf8.Store(opts.SMTPUTF8)
 		return nil
 	}
-	s := testserver.Standard(serverTLS, server.WithBackend(be), server.WithEnableSMTPUTF8(true))
+	s := testserver.Standard(serverBase, server.WithBackend(be), server.WithEnableSMTPUTF8(true))
 	l, err := s.Listen()
 	require.NoError(t, err)
 	go func() { _ = s.Serve(context.Background(), l) }()
@@ -51,7 +50,7 @@ func TestSendAutoUTF8(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := c.SendAdvanced(t.Context(), tt.from, client.MailOptions{}, []string{tt.rcpt}, nil,
+			res, err := c.SendAdvanced(t.Context(), tt.from, deltasmtp.MailOptions{}, []string{tt.rcpt}, nil,
 				"Subject: äöü\r\n\r\nbody\r\n")
 			_, failures := unpack(res)
 			require.NoError(t, err)

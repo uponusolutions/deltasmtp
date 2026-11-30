@@ -1,221 +1,26 @@
 package server
 
 import (
-	"cmp"
 	"crypto/tls"
-	"errors"
 	"log/slog"
-	"net"
-	"sync"
 	"time"
 
 	"github.com/uponusolutions/deltasmtp"
 )
 
-// ErrServerClosed occurs if a server is already closed.
-var ErrServerClosed = errors.New("smtp: server already closed")
-
-// Server implements a SMTP server.
-type Server struct {
-	// The type of network, "tcp" or "unix".
-	network string
-	// TCP or Unix address to listen on.
-	addr string
-	// The server TLS configuration.
-	tlsConfig *tls.Config
-
-	hostname string
-
-	greeting   *deltasmtp.Status // see New
-	extensions extensions        // see New
-
-	maxRecipients int
-	// Max transactions (MAIL commands) per session.
-	maxTransactions int
-	// Max concurrent connections.
-	maxConnections int
-	// Max concurrent connections per remote IP.
-	maxConnectionsPerIP int
-	// Max line length for every command except data and bdat.
-	maxLineLength int
-	// Maximum size when receiving data and bdat.
-	maxMessageBytes int64
-	// Reader buffer size.
-	readerSize int
-	// Writer buffer size.
-	writerSize int
-
-	commandTimeout      time.Duration
-	dataTimeout         time.Duration
-	tlsHandshakeTimeout time.Duration
-
-	implicitTLS bool
-
-	// Enforces usage of implicit tls or starttls before accepting commands except NOOP, EHLO, STARTTLS, or QUIT.
-	enforceSecureConnection bool
-
-	// Enforces usage of authentication.
-	enforceAuthentication bool
-
-	// Advertise SMTPUTF8 (RFC 6531) capability.
-	// Should be used only if backend supports it.
-	enableSMTPUTF8 bool
-
-	// Advertise REQUIRETLS (RFC 8689) capability.
-	// Should be used only if backend supports it.
-	enableREQUIRETLS bool
-
-	// Advertise CHUNKING (RFC 3030) capability, defaults to true.
-	enableCHUNKING bool
-
-	// Advertise BINARYMIME (RFC 3030) capability.
-	// Should be used only if backend supports it.
-	enableBINARYMIME bool
-
-	// Advertise DSN (RFC 3461) capability.
-	// Should be used only if backend supports it.
-	enableDSN bool
-
-	// Advertise XOORG capability.
-	// Should be used only if backend supports it.
-	enableXOORG bool
-
-	// Advertise RRVS (RFC 7293) capability.
-	// Should be used only if backend supports it.
-	enableRRVS bool
-
-	// Advertise DELIVERBY (RFC 2852) capability.
-	// Should be used only if backend supports it.
-	enableDELIVERBY bool
-	// The minimum time, with seconds precision, that a client
-	// may specify in the BY argument with return mode.
-	// A zero value indicates no set minimum.
-	// Only use if DELIVERBY is enabled.
-	// 99999999999 is the maximum and 1 the minimum value allowed.
-	minimumDeliverInSeconds int
-
-	// Advertise MT-PRIORITY (RFC 6710) capability.
-	// Should only be used if backend supports it.
-	enableMTPRIORITY bool
-	// The priority profile mapping as defined
-	// in RFC 6710 section 10.2.
-	//
-	// Default value of NONE to advertise no specific profile.
-	mtPriorityProfile deltasmtp.PriorityProfile
-
-	// Additional check for every parsed mailbox, nil means no check.
-	addressValidator func(addr string) error
-
-	// The server backend.
-	backend Backend
-
-	logger *slog.Logger
-
-	wg   sync.WaitGroup
-	done chan struct{}
-
-	locker    sync.Mutex
-	listeners []net.Listener
-	conns     map[*Conn]struct{}
-	connsByIP map[string]int
-
-	// Buffers of closed connections, reused by new ones. All connections of a
-	// server have the same buffer sizes.
-	senders   sync.Pool // *smtpwriter.Sender
-	receivers sync.Pool // *smtpreader.Receiver
-}
-
-// Backend returns the servers Backend.
-func (s *Server) Backend() Backend {
-	return s.backend
-}
-
 // Option is an option for the server.
 type Option func(*Server)
 
-// New creates a new SMTP server.
-//
-// The server is bounded by default (line length, message size, recipients,
-// concurrent connections (total and per IP) and read/write timeouts). Each limit can be
-// disabled explicitly by setting it to zero with the corresponding option.
-func New(opts ...Option) *Server {
-	s := &Server{
-		done:      make(chan struct{}, 1),
-		conns:     make(map[*Conn]struct{}),
-		connsByIP: make(map[string]int),
-		hostname:  "localhost",
-
-		// RFC 4954 extends the maximum line length of the AUTH command (and
-		// the SASL responses) to 12288 octets, which also covers commands with
-		// all usual ESMTP parameters (RFC 5321 allows 512 octets plus extensions).
-		maxLineLength: 12288,
-
-		// 32 MiB
-		maxMessageBytes: 32 << 20,
-
-		// RFC 5321 requires at least 100 recipients to be accepted.
-		maxRecipients: 1000,
-
-		// Exim's default for smtp_accept_max_per_connection.
-		maxTransactions: 1000,
-
-		// Protects against file descriptor and memory exhaustion while being
-		// high enough for a busy MTA.
-		maxConnections: 1000,
-
-		// Common MTA default (e.g. Postfix smtpd_client_connection_count_limit).
-		maxConnectionsPerIP: 10,
-
-		// RFC 6531 allows them, but invisible and direction changing characters
-		// make an address look different from what it is.
-		addressValidator: UTF8Clean,
-
-		// BDAT (RFC 3030) is passed to Session.Data like DATA, so the backend
-		// needs no support for it.
-		enableCHUNKING: true,
-
-		// RFC 5321 (Section 4.5.3.2.7) recommends at least 5 minutes.
-		commandTimeout: 5 * time.Minute,
-
-		// Whole DATA or BDAT transfer, RFC 5321 (Section 4.5.3.2.6) lets a
-		// client wait 10 minutes for the reply after the data, so the transfer
-		// itself gets the same. With 32 MiB this requires about 55 KB/s.
-		dataTimeout: 10 * time.Minute,
-
-		// Implicit TLS and STARTTLS, very generous like the client.
-		tlsHandshakeTimeout: 30 * time.Second,
-
-		// Commands and the message are read through this buffer. DATA is read
-		// line by line, with 32 KiB a 13 MB message needs about 400 instead
-		// of 3300 reads, about 3 times faster. Larger buffers gain little.
-		readerSize: 32 << 10,
-
-		// The server only writes replies, they are small.
-		writerSize: 4096,
-	}
-
-	for _, o := range opts {
-		o(s)
-	}
-
-	s.logger = cmp.Or(s.logger, slog.Default())
-
-	// Replies which only depend on the options, built once instead of for
-	// every connection.
-	s.greeting = deltasmtp.NewStatusS(220, deltasmtp.NoEnhancedCode, s.hostname+" ESMTP Service Ready")
-	s.extensions = newExtensions(s)
-
-	return s
-}
-
-// WithLogger sets the backend.
+// WithLogger sets the logger of the server, a LoggerSession can replace it per
+// session. Defaults to slog.Default().
 func WithLogger(logger *slog.Logger) Option {
 	return func(s *Server) {
 		s.logger = logger
 	}
 }
 
-// WithBackend sets the backend.
+// WithBackend sets the backend that creates a session per connection. It is
+// required, Serve returns an error without one.
 func WithBackend(backend Backend) Option {
 	return func(s *Server) {
 		s.backend = backend
@@ -225,7 +30,8 @@ func WithBackend(backend Backend) Option {
 // WithAddressValidator sets a function which is called for every mailbox
 // (MAIL FROM, RCPT TO and VRFY) after it has been parsed and checked for
 // SMTPUTF8, before it is passed to the session. The null reverse-path "<>" of
-// MAIL FROM is not an address and is not validated.
+// MAIL FROM and the reserved recipient "<Postmaster>" without domain (RFC 5321
+// section 4.1.1.3) are not addresses and are not validated.
 //
 // A non-nil error rejects the command. A *deltasmtp.StatusError with a negative reply is
 // sent to the client as it is, any other error results in 553 5.1.7 (MAIL) or
@@ -240,7 +46,8 @@ func WithAddressValidator(validator func(addr string) error) Option {
 	}
 }
 
-// WithNetwork sets the network.
+// WithNetwork sets the network Listen listens on, e.g. "tcp" or "unix".
+// Defaults to "tcp".
 func WithNetwork(network string) Option {
 	return func(s *Server) {
 		s.network = network
@@ -285,8 +92,10 @@ func WithMaxMessageBytes(maxMessageBytes int64) Option {
 	}
 }
 
-// WithMaxLineLength sets the max length per line.
-// Defaults to 12288, zero (or a negative value) disables the limit.
+// WithMaxLineLength sets the max length of a command line, and of an AUTH
+// response line, without CRLF. Message lines (DATA, BDAT) aren't limited, only
+// the message size (WithMaxMessageBytes). Defaults to 12288, zero (or a
+// negative value) disables the limit.
 func WithMaxLineLength(maxLineLength int) Option {
 	return func(s *Server) {
 		s.maxLineLength = maxLineLength
@@ -331,28 +140,50 @@ func WithMaxTransactions(maxTransactions int) Option {
 	}
 }
 
-// WithAddr sets addr.
+// WithMaxErrors sets the max rejected commands per session, like Postfix's
+// smtpd_hard_error_limit. Every negative reply counts (e.g. a failed AUTH, an
+// unknown recipient or a syntax error), an accepted recipient or message
+// resets the count. So a client delivering to a list with some stale addresses
+// isn't affected, one guessing passwords or recipients is. Not counted are the
+// recipients over WithMaxRecipients (452, the client sends them later) and the
+// BDAT chunks discarded after a rejected one (pipelined, RFC 3030).
+// The rejection which reaches the limit is followed by 421 4.7.0 and the
+// connection is closed.
+// Defaults to 20, zero (or a negative value) disables the limit.
+func WithMaxErrors(maxErrors int) Option {
+	return func(s *Server) {
+		s.maxErrors = maxErrors
+	}
+}
+
+// WithAddr sets the address Listen listens on. Defaults to ":smtp".
 func WithAddr(addr string) Option {
 	return func(s *Server) {
 		s.addr = addr
 	}
 }
 
-// WithEnableXOORG enables xoorg.
+// WithEnableXOORG advertises the XOORG (Exchange Online) capability and accepts
+// the XOORG MAIL parameter. Should be used only if the backend supports it.
+// Defaults to false.
 func WithEnableXOORG(enableXOORG bool) Option {
 	return func(s *Server) {
 		s.enableXOORG = enableXOORG
 	}
 }
 
-// WithEnableBINARYMIME sets EnableBINARYMIME.
+// WithEnableBINARYMIME advertises BINARYMIME (RFC 3030) and accepts BODY=BINARYMIME.
+// Should be used only if the backend supports it.
+// Defaults to false.
 func WithEnableBINARYMIME(enableBINARYMIME bool) Option {
 	return func(s *Server) {
 		s.enableBINARYMIME = enableBINARYMIME
 	}
 }
 
-// WithEnableREQUIRETLS sets EnableREQUIRETLS.
+// WithEnableREQUIRETLS advertises REQUIRETLS (RFC 8689), also on unencrypted
+// connections. Should be used only if the backend supports it.
+// Defaults to false.
 func WithEnableREQUIRETLS(enableREQUIRETLS bool) Option {
 	return func(s *Server) {
 		s.enableREQUIRETLS = enableREQUIRETLS
@@ -368,49 +199,63 @@ func WithEnableCHUNKING(enableCHUNKING bool) Option {
 	}
 }
 
-// WithEnableSMTPUTF8 sets EnableSMTPUTF8.
+// WithEnableSMTPUTF8 advertises SMTPUTF8 (RFC 6531), without it non-ASCII
+// addresses are rejected. Should be used only if the backend supports it.
+// Defaults to false.
 func WithEnableSMTPUTF8(enableSMTPUTF8 bool) Option {
 	return func(s *Server) {
 		s.enableSMTPUTF8 = enableSMTPUTF8
 	}
 }
 
-// WithEnableDSN sets EnableDSN.
+// WithEnableDSN advertises DSN (RFC 3461) and accepts its RET, ENVID, NOTIFY and
+// ORCPT parameters. Should be used only if the backend supports it.
+// Defaults to false.
 func WithEnableDSN(enableDSN bool) Option {
 	return func(s *Server) {
 		s.enableDSN = enableDSN
 	}
 }
 
-// WithImplicitTLS sets implicitTLS.
+// WithImplicitTLS makes Listen accept TLS connections only (RFC 8314), with the
+// config of WithTLSConfig.
+// Defaults to false.
 func WithImplicitTLS(implicitTLS bool) Option {
 	return func(s *Server) {
 		s.implicitTLS = implicitTLS
 	}
 }
 
-// WithHostname sets the domain.
+// WithHostname sets the name of the server used in the greeting and the
+// EHLO/HELO reply. Defaults to "localhost".
 func WithHostname(hostname string) Option {
 	return func(s *Server) {
 		s.hostname = hostname
 	}
 }
 
-// WithTLSConfig sets certificate.
+// WithTLSConfig sets the TLS config of implicit TLS and STARTTLS. STARTTLS is
+// only advertised with a config. Defaults to nil.
 func WithTLSConfig(tlsConfig *tls.Config) Option {
 	return func(s *Server) {
 		s.tlsConfig = tlsConfig
 	}
 }
 
-// WithEnforceSecureConnection enforces implicit TLS or STARTTLS.
+// WithEnforceSecureConnection rejects all commands except EHLO, HELO, NOOP,
+// VRFY, STARTTLS and QUIT with 530 until the connection is encrypted (implicit
+// TLS or STARTTLS). Exceptions: RSET before EHLO/HELO is accepted like without
+// the option, and a BDAT chunk is read and discarded and rejected with 503.
+// Defaults to false.
 func WithEnforceSecureConnection(enforceSecureConnection bool) Option {
 	return func(s *Server) {
 		s.enforceSecureConnection = enforceSecureConnection
 	}
 }
 
-// WithEnforceAuthentication enforces authentication before mail usage.
+// WithEnforceAuthentication rejects MAIL until the client authenticated with AUTH,
+// the session has to be an AuthSession offering a mechanism.
+// Defaults to false.
 func WithEnforceAuthentication(enforceAuthentication bool) Option {
 	return func(s *Server) {
 		s.enforceAuthentication = enforceAuthentication
@@ -439,6 +284,7 @@ func WithWriterSize(writerSize int) Option {
 
 // WithEnableRRVS advertises RRVS (RFC 7293) capability.
 // Should be used only if backend supports it.
+// Defaults to false.
 func WithEnableRRVS(enableRRVS bool) Option {
 	return func(s *Server) {
 		s.enableRRVS = enableRRVS
@@ -447,6 +293,7 @@ func WithEnableRRVS(enableRRVS bool) Option {
 
 // WithEnableDELIVERBY advertises DELIVERBY (RFC 2852) capability.
 // Should be used only if backend supports it.
+// Defaults to false.
 func WithEnableDELIVERBY(enableDELIVERBY bool) Option {
 	return func(s *Server) {
 		s.enableDELIVERBY = enableDELIVERBY
@@ -454,8 +301,8 @@ func WithEnableDELIVERBY(enableDELIVERBY bool) Option {
 }
 
 // WithMinimumDeliverInSeconds defines the minimum time, with seconds precision, that a client
-// may specify in the BY argument with return mode.
-// A zero value indicates no set minimum.
+// may specify in the BY argument with return mode, advertised with DELIVERBY.
+// Valid from 1 to 999999999, zero (the default) sets no minimum.
 // Only use if DELIVERBY is enabled.
 func WithMinimumDeliverInSeconds(minimumDeliverInSeconds int) Option {
 	return func(s *Server) {
@@ -465,17 +312,18 @@ func WithMinimumDeliverInSeconds(minimumDeliverInSeconds int) Option {
 
 // WithEnableMTPRIORITY advertises MT-PRIORITY (RFC 6710) capability.
 // Should only be used if backend supports it.
+// Defaults to false.
 func WithEnableMTPRIORITY(enableMTPRIORITY bool) Option {
 	return func(s *Server) {
 		s.enableMTPRIORITY = enableMTPRIORITY
 	}
 }
 
-// WithMtPriorityProfile sets the priority profile mapping as defined
+// WithMTPRIORITYProfile sets the priority profile mapping as defined
 // in RFC 6710 section 10.2.
 //
-// Default value of NONE to advertise no specific profile.
-func WithMtPriorityProfile(mtPriorityProfile deltasmtp.PriorityProfile) Option {
+// Defaults to deltasmtp.PriorityUnspecified, no specific profile is advertised.
+func WithMTPRIORITYProfile(mtPriorityProfile deltasmtp.PriorityProfile) Option {
 	return func(s *Server) {
 		s.mtPriorityProfile = mtPriorityProfile
 	}

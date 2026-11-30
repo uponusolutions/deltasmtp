@@ -6,19 +6,19 @@ import (
 	"io"
 
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/resolve"
 )
-
-// Len is implemented by readers knowing their remaining length, e.g. *bytes.Reader.
-type Len interface {
-	Len() int
-}
 
 // Report contains responses and failures after sending a mail.
 type Report struct {
 	Responses []Response
-	Failures  []resolve.Failure
+	Failures  deltasmtp.Failures
+}
+
+// Err returns the failures joined as one error naming the recipients, nil if
+// every recipient was accepted.
+func (r Report) Err() error {
+	return r.Failures.Err()
 }
 
 // Response contains the response of a smtp server for specific recipients.
@@ -30,6 +30,9 @@ type Response struct {
 
 // Message is an RFC 822-style mail: headers, a blank line and the body, with CRLF
 // terminated lines. Bcc recipients are recipients that aren't in the headers.
+// Sent with DATA, a stray CR or LF (not part of a CRLF) is replaced with a space
+// like Postfix does, it could smuggle commands (see client.Data): a message
+// with "\n" line ends arrives as a single line, convert them to "\r\n" first.
 //
 // It is read once per transaction (see Mailer.SendAdvanced):
 //
@@ -38,7 +41,8 @@ type Response struct {
 //   - func() io.Reader or func() (io.ReadCloser, error): called once per
 //     transaction, it has to return the whole message every time, e.g. by
 //     opening a file. The reader is closed after the transaction if it is an
-//     io.Closer. An error fails the remaining recipients. A reader with Len is
+//     io.Closer. An error fails the remaining recipients. A reader with a
+//     Len() int method (e.g. *bytes.Reader, see package multireader) is
 //     announced with SIZE.
 //
 // Only these exact types are accepted, convert named types at the call site.
@@ -48,7 +52,7 @@ type Message interface {
 
 // Send sends msg from from to rcpts, see SendAdvanced.
 func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []string, msg M) (Report, error) {
-	return c.SendAdvanced(ctx, from, client.MailOptions{}, rcpts, nil, msg)
+	return c.SendAdvanced(ctx, from, deltasmtp.MailOptions{}, rcpts, nil, msg)
 }
 
 // SendAdvanced sends msg from from to rcpts, rcptsOptions[i] applies to rcpts[i].
@@ -61,15 +65,18 @@ func (c *Mailer) Send[M Message](ctx context.Context, from string, rcpts []strin
 //
 // A transaction has at most RFC 9422 RCPTMAX (otherwise WithMaxRecipients) accepted
 // recipients, further transactions take the remaining ones. A recipient rejected for
-// too many recipients (452, RFC 5321 section 4.5.3.1.10) ends the transaction, it and
-// the remaining ones go to the next, with at most as many as were accepted.
+// too many recipients (452, RFC 5321 section 4.5.3.1.10, or 552 with X.5.3) ends the
+// transaction, it and the remaining ones go to the next, with at most as many as were
+// accepted. This learned limit is kept for the following transactions of c.
 //
 // The Report has a response per transaction and the rejected recipients. On an error
-// the remaining recipients fail with it and no further transaction is started.
+// the remaining recipients fail with it and no further transaction is started. Once
+// ctx is done no transaction is started and the connection of a running one, or one
+// being set up (greeting, EHLO, STARTTLS, AUTH), is closed, the error matches ctx.Err().
 func (c *Mailer) SendAdvanced[M Message](
 	ctx context.Context,
 	from string,
-	mailOptions client.MailOptions,
+	mailOptions deltasmtp.MailOptions,
 	rcpts []string,
 	rcptsOptions []*deltasmtp.RcptOptions,
 	msg M,
@@ -82,6 +89,9 @@ func (c *Mailer) SendAdvanced[M Message](
 	}
 
 	for len(rcpts) > 0 {
+		if err := ctx.Err(); err != nil {
+			return res.fail(rcpts, nil, err)
+		}
 		if err := c.ready(ctx); err != nil {
 			return res.fail(rcpts, nil, err)
 		}
@@ -91,7 +101,9 @@ func (c *Mailer) SendAdvanced[M Message](
 			return res.fail(rcpts, nil, err)
 		}
 		t := transaction{c: c, rcpts: rcpts}
+		stop := c.client.CloseOnDone(ctx)
 		status, err := t.send(from, mailOptions, rcptsOptions, body)
+		err = c.unwatch(ctx, stop, err)
 		res.Failures = append(res.Failures, t.failures...)
 
 		switch {
@@ -126,9 +138,9 @@ func (t *transaction) remaining(all []string, opts []*deltasmtp.RcptOptions) ([]
 }
 
 // fail adds rcpts, without the ones in failures, as failure with err.
-func (r Report) fail(rcpts []string, failures []resolve.Failure, err error) (Report, error) {
+func (r Report) fail(rcpts []string, failures deltasmtp.Failures, err error) (Report, error) {
 	if rcpts = acceptedRcpts(rcpts, failures); len(rcpts) > 0 {
-		r.Failures = append(r.Failures, resolve.Failure{Rcpts: rcpts, Error: err})
+		r.Failures = append(r.Failures, deltasmtp.Failure{Rcpts: rcpts, Error: err})
 	}
 	return r, err
 }
@@ -140,7 +152,9 @@ func (r Report) fail(rcpts []string, failures []resolve.Failure, err error) (Rep
 // Mailer.SendAdvanced for the transactions on it and Message for msg.
 //
 // Recipients that couldn't be resolved, were rejected or whose server failed are
-// in Report.Failures. err is only set if the MX lookup failed temporarily.
+// in Report.Failures. err is only set if an MX lookup failed temporarily (e.g. the
+// DNS server didn't respond): the recipients of that domain are temporary failures,
+// the others are sent nevertheless.
 //
 // The default SecurityStartTLS also applies to MX delivery, pass
 // WithSecurity(SecurityPreferStartTLS) for opportunistic TLS as usual between
@@ -157,28 +171,26 @@ func Send[M Message](ctx context.Context, from string, rcpts []string, msg M, op
 
 // perServer calls f with a new Mailer for every server of rcpts, the configured server
 // addresses or the MX servers, and disconnects it. It returns the unresolved recipients.
-func perServer(ctx context.Context, rcpts []string, opts []Option, f func(m *Mailer, rcpts []string)) ([]resolve.Failure, error) {
+func perServer(ctx context.Context, rcpts []string, opts []Option, f func(m *Mailer, rcpts []string)) (deltasmtp.Failures, error) {
 	config := NewConfig(opts...)
 	mx := resolve.Result{Servers: []resolve.Server{{Rcpts: rcpts, Addresses: config.extra.serverAddresses}}}
+	var err error
 	if len(config.extra.serverAddresses) == 0 {
-		var err error
-		r := resolve.New(nil)
-		if mx, err = r.Recipients(ctx, rcpts); err != nil {
-			return nil, err
-		}
+		// A failed lookup only fails the recipients of its domain, the others are sent.
+		mx, err = resolve.New(config.extra.dns).Recipients(ctx, rcpts)
 	}
 
 	for _, server := range mx.Servers {
 		config.extra.serverAddresses = server.Addresses
 		m := NewFromConfig(config)
 		f(m, server.Rcpts)
-		_ = m.Disconnect() // ends an open transaction as well
+		_ = m.watch(ctx, m.Disconnect) // ends an open transaction as well
 	}
-	return mx.Failures, nil
+	return mx.Failures, err
 }
 
 // acceptedRcpts returns rcpts without the ones in failures, rcpts isn't modified.
-func acceptedRcpts(rcpts []string, failures []resolve.Failure) []string {
+func acceptedRcpts(rcpts []string, failures deltasmtp.Failures) []string {
 	if len(failures) == 0 {
 		return rcpts
 	}

@@ -1,7 +1,7 @@
 //go:build !cover
 
-// Local runs a deltasmtp server in memory and sends mails to it with a
-// Mailer, no network access or configuration needed.
+// Local runs a deltasmtp server on a local port, keeping the mails in memory,
+// and sends mails to it with a Mailer, no configuration needed.
 //
 //	go run ./examples/local
 package main

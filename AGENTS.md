@@ -14,3 +14,8 @@
   and what zero means.
 - Limits and timeouts are bounded by default; a zero (or negative) value disables them.
 - Tests assert the literal default values.
+
+## Releases
+
+- There is no `CHANGELOG.md`: changes are documented in the GitHub releases.
+  Don't add a changelog file to the repository.

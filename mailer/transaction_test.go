@@ -132,7 +132,7 @@ func TestMailer_FailedTransactionDoesNotBreakConnection(t *testing.T) {
 				m := New(
 					WithServerAddresses(addr),
 					WithSecurity(SecurityPlain),
-					WithBasic(client.WithPipelining(pc.pipelining)),
+					WithBasic(client.WithEnablePIPELINING(pc.pipelining)),
 				)
 				t.Cleanup(func() { _ = m.Terminate() })
 
@@ -227,7 +227,7 @@ func TestMailer_AllRecipientsRefusedPipelined(t *testing.T) {
 			m := New(
 				WithServerAddresses(addr),
 				WithSecurity(SecurityPlain),
-				WithBasic(client.WithPipelining(true)),
+				WithBasic(client.WithEnablePIPELINING(true)),
 			)
 			t.Cleanup(func() { _ = m.Terminate() })
 

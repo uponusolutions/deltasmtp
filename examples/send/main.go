@@ -57,11 +57,11 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	// The recipients are grouped by server, eml is sent to every server.
+	// The recipients are grouped by server, eml is sent to every server. err
+	// only reports failed MX lookups, the other recipients were sent anyway.
 	report, err := mailer.Send(ctx, *from, rcpts, eml, opts...)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "send:", err)
-		os.Exit(1)
+		fmt.Fprintln(os.Stderr, "mx lookup:", err)
 	}
 
 	for _, r := range report.Responses {

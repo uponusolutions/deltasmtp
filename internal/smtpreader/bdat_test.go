@@ -96,7 +96,7 @@ func TestBdatReader(t *testing.T) {
 	t.Run("ToFewBytes", func(t *testing.T) {
 		in, size, last := firstBdat(t, "BDAT 3\r\nhapBDAT 2 LAST\r\np")
 		_, err := io.ReadAll(NewBdat(size, last, 6, in, nextBdat(t, in)))
-		require.ErrorIs(t, err, deltasmtp.ErrConnection)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
 
 	t.Run("NextCommandErrorEOF", func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestBdatReader(t *testing.T) {
 		_, err := io.ReadAll(NewBdat(size, last, 4, in, func() (string, string, error) {
 			return "", "", io.EOF
 		}))
-		require.ErrorIs(t, err, deltasmtp.ErrConnection)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
 
 	t.Run("NextCommandErrorRandomSmtpError", func(t *testing.T) {
@@ -154,4 +154,55 @@ func TestBdatReaderLimitSticky(t *testing.T) {
 			require.Equal(t, tc.rest, string(rest))
 		})
 	}
+}
+
+// An error is sticky: a backend reading on after a malformed BDAT command, an
+// RSET or a QUIT must not get io.EOF, a truncated message isn't complete.
+func TestBdatReaderErrorSticky(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cmd     string
+		arg     string
+		wantErr error
+	}{
+		{name: "MalformedSize", cmd: "BDAT", arg: "x", wantErr: deltasmtp.ErrBDATMalformedSize},
+		{name: "UnknownArg", cmd: "BDAT", arg: "4 FIRST", wantErr: deltasmtp.ErrBDATUnknownArg},
+		{name: "Reset", cmd: "RSET", wantErr: deltasmtp.ErrBDATReset},
+		{name: "Quit", cmd: "QUIT", wantErr: deltasmtp.ErrBDATQuit},
+		{name: "Unexpected", cmd: "NOOP", wantErr: deltasmtp.ErrBDATExpected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, size, last := firstBdat(t, "BDAT 3\r\nhap")
+			calls := 0
+			r := NewBdat(size, last, 0, in, func() (string, string, error) {
+				calls++
+				return tc.cmd, tc.arg, nil
+			})
+
+			res, err := io.ReadAll(r)
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, "hap", string(res))
+
+			for range 2 {
+				n, err := r.Read(make([]byte, 8))
+				require.Zero(t, n)
+				require.ErrorIs(t, err, tc.wantErr)
+			}
+			require.Equal(t, 1, calls, "no command is read after the error")
+		})
+	}
+}
+
+// RFC 3030 section 2: chunk-size = 1*DIGIT, an empty chunk without LAST is
+// valid and skipped.
+func TestBdatReaderEmptyChunk(t *testing.T) {
+	in, size, last := firstBdat(t, "BDAT 3\r\nabcBDAT 0\r\nBDAT 2 LAST\r\nde")
+	res, err := io.ReadAll(NewBdat(size, last, 0, in, nextBdat(t, in)))
+	require.NoError(t, err)
+	require.Equal(t, "abcde", string(res))
+
+	size, last, err = BdatArg("0")
+	require.NoError(t, err)
+	require.Zero(t, size)
+	require.False(t, last)
 }

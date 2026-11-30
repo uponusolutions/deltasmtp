@@ -7,6 +7,11 @@ import (
 	"strconv"
 )
 
+// ErrSize is returned if a message with a known size (a single chunk) gets more
+// or fewer bytes than announced. The chunk can't be finished honestly, the
+// connection has to be closed.
+var ErrSize = errors.New("smtp: the message size differs from the announced size")
+
 var (
 	ending   = []byte("BDAT 0 LAST\r\n")
 	prefix   = []byte("BDAT ")
@@ -17,7 +22,7 @@ var (
 // NewBdat returns a writer that can be used to write bdat commands to w.
 // If size is known (> 0) the message is sent as a single chunk, otherwise
 // every write is sent as its own chunk.
-// The caller should close the BdatWriter before the next call to a method on w.
+// The caller has to close it before the next call to a method on w.
 func NewBdat(writer *bufio.Writer, read func() error, size int) io.WriteCloser {
 	d := &Bdat{}
 	d.Reset(writer, read, size)
@@ -48,36 +53,37 @@ type Bdat struct {
 	remainingChunkSize int
 	// if Write was called at least once this flag is true.
 	started bool
+	// err is sticky: after a failed or rejected chunk nothing more is sent
+	// (RFC 3030 section 2: no further BDAT after a 4xx or 5xx reply).
+	err error
 }
 
-// Write writes bytes as bdat chunk, or as part of the single chunk if the size is known.
-func (d *Bdat) Write(b []byte) (n int, err error) {
-	d.started = true
-
-	var p int
-
-	// something left to write
-	if d.remainingChunkSize > 0 {
-		p, err = d.writeBdat(b[:min(len(b), d.remainingChunkSize)], d.remainingChunkSize == d.remainingSize)
-		n += p
-		b = b[p:]
-		if err != nil {
-			return n, err
-		}
-
-		if len(b) == 0 {
-			return n, nil
-		}
+// Write writes bytes as bdat chunk, or as part of the single chunk if the size
+// is known. After an error, e.g. a rejected chunk, it returns that error
+// without sending anything.
+func (d *Bdat) Write(b []byte) (int, error) {
+	if d.err != nil {
+		return 0, d.err
 	}
-
-	if d.knownSize && d.remainingSize < len(b) {
-		return n, errors.New("got more bytes than expected, check length")
-	}
-
-	p, err = d.writeBdat(b, d.knownSize)
-	n += p
-
+	n, err := d.writeChunks(b)
+	d.err = err
 	return n, err
+}
+
+func (d *Bdat) writeChunks(b []byte) (int, error) {
+	// Nothing to send: without a known size an empty chunk would be "BDAT 0",
+	// valid but a pointless round trip.
+	if len(b) == 0 {
+		return 0, nil
+	}
+	// Checked before anything is written: a too long message must not complete
+	// the single LAST chunk cut off, the server would accept it.
+	if d.knownSize && len(b) > d.remainingSize {
+		return 0, ErrSize
+	}
+	d.started = true
+	// With a known size b continues the single chunk, otherwise it is a chunk.
+	return d.writeBdat(b, d.knownSize)
 }
 
 // write writes b until everything is written
@@ -112,9 +118,6 @@ func (d *Bdat) writeBdat(b []byte, last bool) (n int, err error) {
 		if err = d.bdat(size, last); err != nil {
 			return n, err
 		}
-	} else if len(b) > d.remainingChunkSize {
-		// just finish the current chunk
-		b = b[:d.remainingChunkSize]
 	}
 
 	n, err = d.write(b)
@@ -139,38 +142,30 @@ func (d *Bdat) writeBdat(b []byte, last bool) (n int, err error) {
 	return n, d.read()
 }
 
-// write BDAT <SIZE> \r\n
-func (d *Bdat) bdat(size int, last bool) (err error) {
-	if _, err = d.w.Write(prefix); err != nil {
-		return err
-	}
-
-	if _, err = d.w.Write(strconv.AppendInt(d.w.AvailableBuffer(), int64(size), 10)); err != nil {
-		return err
-	}
-
+// bdat writes the command BDAT <SIZE> [LAST]\r\n
+func (d *Bdat) bdat(size int, last bool) error {
+	b := append(d.w.AvailableBuffer(), prefix...)
+	b = strconv.AppendInt(b, int64(size), 10)
 	if last {
-		if _, err = d.w.Write(lastcrlf); err != nil {
-			return err
-		}
-		return nil
+		b = append(b, lastcrlf...)
+	} else {
+		b = append(b, crlf...)
 	}
-
-	if _, err = d.w.Write(crlf); err != nil {
-		return err
-	}
-
-	return nil
+	_, err := d.w.Write(b)
+	return err
 }
 
-// Close finishes the message: a short message is padded with zero bytes to the
-// announced size, and BDAT 0 LAST is sent if no chunk was marked as last.
+// Close finishes the message, BDAT 0 LAST is sent if no chunk was marked as
+// last. It returns the error of a failed chunk without sending anything, and
+// ErrSize for a message shorter than its announced size.
 func (d *Bdat) Close() error {
-	// The close came to early, more bytes expected
+	if d.err != nil {
+		return d.err
+	}
+	// The close came too early, more bytes expected
 	if d.knownSize && d.remainingSize > 0 {
-		if _, err := d.Write(make([]byte, d.remainingSize)); err != nil {
-			return err
-		}
+		d.err = ErrSize
+		return d.err
 	}
 
 	// if size is not known a bdat 0 last is necessary

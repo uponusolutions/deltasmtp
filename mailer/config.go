@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 
 	"github.com/uponusolutions/deltasmtp/client"
+	"github.com/uponusolutions/deltasmtp/resolve"
 	"github.com/uponusolutions/go-sasl"
 )
 
@@ -60,22 +61,23 @@ const (
 	SecurityPreferStartTLS Security = 0
 	// SecurityPlain is always just a plain connection.
 	SecurityPlain Security = 1
-	// SecurityTLS does a implicit tls connection.
+	// SecurityTLS connects with implicit TLS (RFC 8314).
 	SecurityTLS Security = 2
 	// SecurityStartTLS always does starttls and fails if the server doesn't
 	// support it or the TLS handshake fails. This is the default.
 	SecurityStartTLS Security = 3
 )
 
-// additionalConfig contains all the extra configuration needed to define an smtp client.
+// additionalConfig is the configuration of the mailer on top of the client config.
 type additionalConfig struct {
 	serverAddresses    [][]string  // Format address:port.
 	serverAddressIndex int         // first server address to try
 	saslClient         sasl.Client // support authentication
-	security           Security    // Defines the connection is secured
+	security           Security    // how the connection is secured
 	tlsConfig          *tls.Config
-	maxRecipients      int // per transaction, if the server doesn't advertise RCPTMAX
-	maxTransactions    int // per connection, if the server doesn't advertise MAILMAX
+	maxRecipients      int         // per transaction, if the server doesn't advertise RCPTMAX
+	maxTransactions    int         // per connection, if the server doesn't advertise MAILMAX
+	dns                resolve.DNS // MX lookups of Send and Verify, nil is net.DefaultResolver
 }
 
 // Config contains a client config and the mailer config additions.
@@ -84,10 +86,11 @@ type Config struct {
 	client client.Config
 }
 
-// Option defines a client option.
+// Option is an option of the mailer.
 type Option func(c *Config)
 
-// WithBasic allows to set all settings of the basic smtp client.
+// WithBasic applies options of the underlying client, e.g. timeouts. Without
+// it the client uses client.DefaultConfig.
 func WithBasic(opts ...client.Option) Option {
 	return func(c *Config) {
 		for _, e := range opts {
@@ -96,14 +99,30 @@ func WithBasic(opts ...client.Option) Option {
 	}
 }
 
-// WithServerAddresses sets the SMTP servers address.
+// WithServerAddresses sets the addresses (host:port) of the SMTP server, tried
+// in order until a connection succeeds. Defaults to none: the package functions
+// Send and Verify then deliver to the MX servers of the recipients, a Mailer
+// fails with ErrNoServerAddress.
 func WithServerAddresses(addrs ...string) Option {
 	return func(c *Config) {
 		c.extra.serverAddresses = [][]string{addrs}
 	}
 }
 
-// WithServerAddressesPrio sets the SMTP servers address.
+// WithDNS sets the DNS the package functions Send and Verify look up the MX
+// servers of the recipients with, if no server addresses are set (e.g. a
+// *net.Resolver with its own DNS server, or a wrapper refusing some domains).
+// The MX lookups and the address lookup of implicit MX use it, connecting to an
+// MX host resolves its name with the system resolver. Defaults to nil, which uses net.DefaultResolver.
+func WithDNS(dns resolve.DNS) Option {
+	return func(c *Config) {
+		c.extra.dns = dns
+	}
+}
+
+// WithServerAddressesPrio sets the addresses of the SMTP server in priority groups,
+// e.g. the MX servers by preference: every group is tried in order, see WithServerAddresses
+// (also for the default).
 func WithServerAddressesPrio(addrs ...[]string) Option {
 	return func(c *Config) {
 		c.extra.serverAddresses = addrs
@@ -111,7 +130,8 @@ func WithServerAddressesPrio(addrs ...[]string) Option {
 }
 
 // WithServerAddressIndex sets the index of the first server address tried in each
-// priority group, the following ones are tried in order, wrapping around. Defaults to 0.
+// priority group, the following ones are tried in order, wrapping around. A negative
+// index counts from the end, -1 is the last address. Defaults to 0.
 func WithServerAddressIndex(index int) Option {
 	return func(c *Config) {
 		c.extra.serverAddressIndex = index
@@ -131,14 +151,16 @@ func WithSASLClient(cl sasl.Client) Option {
 
 // WithSecurity sets how the connection is secured.
 // Defaults to SecurityStartTLS: STARTTLS is required and the server
-// certificate is verified, otherwise connecting fails.
+// certificate is verified, otherwise connecting fails. Note that the zero
+// value of Security is SecurityPreferStartTLS, not the default.
 func WithSecurity(security Security) Option {
 	return func(c *Config) {
 		c.extra.security = security
 	}
 }
 
-// WithTLSConfig sets the TLS config.
+// WithTLSConfig sets the TLS config of implicit TLS and STARTTLS. Defaults to nil,
+// a zero config verifying the server certificate for the host of the address.
 func WithTLSConfig(cfg *tls.Config) Option {
 	return func(c *Config) {
 		c.extra.tlsConfig = cfg
@@ -148,7 +170,8 @@ func WithTLSConfig(cfg *tls.Config) Option {
 // WithMaxRecipients sets the accepted recipients per transaction if the server doesn't
 // advertise RFC 9422 RCPTMAX, see Mailer.SendAdvanced. Defaults to 100, the minimum a
 // server must accept (RFC 5321 section 4.5.3.1.8). Zero (or a negative value) disables
-// the limit. A rejection for too many recipients lowers it to the accepted ones.
+// the limit. A rejection for too many recipients lowers it, and RCPTMAX, to the
+// accepted ones for the following transactions of the Mailer.
 func WithMaxRecipients(maxRecipients int) Option {
 	return func(c *Config) {
 		c.extra.maxRecipients = maxRecipients

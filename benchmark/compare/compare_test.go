@@ -93,8 +93,6 @@ var discardLogger = slog.New(slog.DiscardHandler)
 
 func (*deltaSession) Logger(_ context.Context) *slog.Logger { return discardLogger }
 
-func (*deltaSession) AuthMechanisms(_ context.Context) []string { return nil }
-
 func (*deltaSession) Reset(ctx context.Context, _ bool) (context.Context, error) { return ctx, nil }
 
 func (*deltaSession) Close(_ context.Context, _ error) {}
@@ -201,8 +199,8 @@ func dialDeltaWith(addr string, chunking bool) (sender, error) {
 		mailer.WithServerAddresses(addr),
 		mailer.WithSecurity(mailer.SecurityPlain),
 		mailer.WithBasic(
-			client.WithChunking(chunking),
-			client.WithPipelining(true),
+			client.WithEnableCHUNKING(chunking),
+			client.WithEnablePIPELINING(true),
 			client.WithCommandTimeout(0),
 			client.WithDataTimeout(0),
 			client.WithDialTimeout(0),

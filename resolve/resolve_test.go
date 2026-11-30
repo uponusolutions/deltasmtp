@@ -8,100 +8,128 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fakeResolver struct{}
+var (
+	errReal     = &net.DNSError{Name: "realerror"}
+	errNotFound = &net.DNSError{Name: "notfound", IsNotFound: true}
+)
 
-func (*fakeResolver) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
-	switch name {
-	case "y.local":
-		return nil, &net.DNSError{IsNotFound: false, Name: "realerror"}
-	case "z.local":
-		return nil, &net.DNSError{IsNotFound: true, Name: "notfound"}
-	case "a.local":
-		return []*net.MX{
-			{
-				Host: "smtpa.local",
-				Pref: 1,
-			},
-		}, nil
-	case "b.local", "d.local":
-		return []*net.MX{
-			{
-				Host: "smtpa.local",
-				Pref: 1,
-			},
-			{
-				Host: "smtpb.local",
-				Pref: 2,
-			},
-		}, nil
-	case "c.local":
-		return []*net.MX{
-			{
-				Host: "smtpa.local",
-				Pref: 1,
-			},
-			{
-				Host: "smtpb.local",
-				Pref: 1,
-			},
-			{
-				Host: "smtpc.local",
-				Pref: 2,
-			},
-			{
-				Host: "smtpd.local",
-				Pref: 2,
-			},
-			{
-				Host: "smtpe.local",
-				Pref: 3,
-			},
-		}, nil
+// fakeDNS answers MX and host lookups from maps, a missing name is not found.
+type fakeDNS struct {
+	mx    map[string][]*net.MX
+	mxErr map[string]error
+	hosts map[string][]string
+	hErr  map[string]error
+}
+
+func (f *fakeDNS) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	if err := f.mxErr[name]; err != nil {
+		return nil, err
 	}
-
-	return nil, nil
+	if mx, ok := f.mx[name]; ok {
+		return mx, nil
+	}
+	return nil, errNotFound
 }
 
-func TestMxResolveError(t *testing.T) {
-	resolve := New(&fakeResolver{})
-	_, err := resolve.Lookup(context.Background(), "y.local")
-	require.ErrorContains(t, err, "realerror")
-
-	_, err = resolve.Recipients(context.Background(), []string{"test@a.local", "test@y.local"})
-	require.ErrorContains(t, err, "realerror")
-
-	res, err := resolve.Lookup(context.Background(), "z.local")
-	require.NoError(t, err)
-	require.Nil(t, res)
+func (f *fakeDNS) LookupHost(_ context.Context, host string) ([]string, error) {
+	if err := f.hErr[host]; err != nil {
+		return nil, err
+	}
+	if addrs, ok := f.hosts[host]; ok {
+		return addrs, nil
+	}
+	return nil, errNotFound
 }
 
-func TestMxResolve(t *testing.T) {
-	resolve := New(&fakeResolver{})
-	res, err := resolve.Lookup(context.Background(), "a.local")
-	require.NoError(t, err)
-	require.Equal(t, [][]string{{"smtpa.local:25"}}, res)
-
-	res, err = resolve.Lookup(context.Background(), "b.local")
-	require.NoError(t, err)
-	require.Equal(t, [][]string{{"smtpa.local:25"}, {"smtpb.local:25"}}, res)
-
-	res, err = resolve.Lookup(context.Background(), "c.local")
-	require.NoError(t, err)
-	require.Equal(t, [][]string{
-		{"smtpa.local:25", "smtpb.local:25"}, {"smtpc.local:25", "smtpd.local:25"}, {"smtpe.local:25"},
-	}, res)
+var testDNS = &fakeDNS{
+	mx: map[string][]*net.MX{
+		"null.local":  {{Host: ".", Pref: 0}}, // RFC 7505
+		"a.local":     {{Host: "smtpa.local", Pref: 1}},
+		"b.local":     {{Host: "smtpa.local", Pref: 1}, {Host: "smtpb.local", Pref: 2}},
+		"d.local":     {{Host: "smtpa.local", Pref: 1}, {Host: "smtpb.local", Pref: 2}},
+		"empty.local": {}, // no MX records without error
+		"c.local": {
+			{Host: "smtpa.local.", Pref: 1},
+			{Host: "smtpb.local", Pref: 1},
+			{Host: "smtpc.local", Pref: 2},
+			{Host: "smtpd.local", Pref: 2},
+			{Host: "smtpe.local", Pref: 3},
+		},
+	},
+	mxErr: map[string]error{"y.local": errReal},
+	hosts: map[string][]string{
+		"implicit.local": {"192.0.2.1"},
+		"empty.local":    {"192.0.2.2"},
+		"noaddr.local":   {},
+		"localhost":      {"127.0.0.1", "::1"},
+		"private.local":  {"10.0.0.5"},
+		"mixed.local":    {"192.0.2.3", "fe80::1"},
+		"mapped.local":   {"::ffff:127.0.0.1"},
+		// LookupHost returns an IP address itself.
+		"10.0.0.5":    {"10.0.0.5"},
+		"192.0.2.4":   {"192.0.2.4"},
+		"[192.0.2.4]": {"192.0.2.4"},
+	},
+	hErr: map[string]error{"hosterr.local": errReal},
 }
 
-func TestMxResolveFail(t *testing.T) {
-	resolve := New(nil)
-	res, err := resolve.Lookup(context.Background(), "notexisting.mx-record.de")
+func TestLookup(t *testing.T) {
+	tests := []struct {
+		domain string
+		want   [][]string
+		err    string
+	}{
+		{domain: "a.local", want: [][]string{{"smtpa.local:25"}}},
+		{domain: "b.local", want: [][]string{{"smtpa.local:25"}, {"smtpb.local:25"}}},
+		{domain: "c.local", want: [][]string{
+			{"smtpa.local:25", "smtpb.local:25"}, {"smtpc.local:25", "smtpd.local:25"}, {"smtpe.local:25"},
+		}},
+		// RFC 5321 section 5.1: without MX records the domain is its own mail server.
+		{domain: "implicit.local", want: [][]string{{"implicit.local:25"}}},
+		{domain: "empty.local", want: [][]string{{"empty.local:25"}}},
+		// neither MX records nor an address
+		{domain: "z.local"},
+		{domain: "noaddr.local"},
+		// No implicit MX to internal addresses or address literals, a recipient
+		// must not make the sender deliver to itself or an internal network.
+		{domain: "localhost"},
+		{domain: "private.local"},
+		{domain: "mixed.local"},
+		{domain: "mapped.local"},
+		{domain: "10.0.0.5"},
+		{domain: "192.0.2.4"},
+		{domain: "[192.0.2.4]"},
+		// A null MX means the domain accepts no mail: no fallback, and it must
+		// not become ":25" (localhost).
+		{domain: "null.local"},
+		{domain: "y.local", err: "realerror"},
+		{domain: "hosterr.local", err: "realerror"},
+	}
+	r := New(testDNS)
+	for _, tt := range tests {
+		t.Run(tt.domain, func(t *testing.T) {
+			got, err := r.Lookup(t.Context(), tt.domain)
+			if tt.err != "" {
+				require.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Uses the real DNS: a domain which doesn't exist is no error (.invalid is
+// reserved by RFC 2606, mx-record.de has a wildcard address record).
+func TestLookupNotExisting(t *testing.T) {
+	res, err := New(nil).Lookup(t.Context(), "notexisting.invalid")
 	require.NoError(t, err)
 	require.Nil(t, res)
 }
 
 func TestRecipients(t *testing.T) {
-	resolve := New(&fakeResolver{})
-	res, err := resolve.Recipients(context.Background(), []string{
+	r := New(testDNS)
+	res, err := r.Recipients(t.Context(), []string{
 		"test@a.local",
 		"test@b.local",
 		"test@c.local",
@@ -110,17 +138,25 @@ func TestRecipients(t *testing.T) {
 		"test@z.local",
 		"test2@z.local",
 		"invalid",
+		"test@null.local",
 	})
 	require.NoError(t, err)
 
-	require.Len(t, res.Failures, 2)
-	require.ErrorContains(t, res.Failures[0].Error, "no mx record found for z.local")
+	require.Len(t, res.Failures, 3)
+	require.ErrorContains(t, res.Failures[0].Error, "no mail server found for z.local")
+	require.ErrorIs(t, res.Failures[0].Error, ErrNoMailServer)
+	require.True(t, res.Failures[0].Permanent())
 	require.Equal(t, []string{"test@z.local", "test2@z.local"}, res.Failures[0].Rcpts)
-	require.ErrorContains(t, res.Failures[1].Error, "part of invalid")
+	require.ErrorContains(t, res.Failures[1].Error, "no domain part in invalid")
+	require.ErrorIs(t, res.Failures[1].Error, ErrNoDomain)
+	require.True(t, res.Failures[1].Permanent())
 	require.Equal(t, []string{"invalid"}, res.Failures[1].Rcpts)
+	require.ErrorContains(t, res.Failures[2].Error, "no mail server found for null.local")
+	require.ErrorIs(t, res.Failures[2].Error, ErrNoMailServer)
+	require.Equal(t, []string{"test@null.local"}, res.Failures[2].Rcpts)
 
-	require.ErrorContains(t, res.Error(), "part of invalid")
-	require.ErrorContains(t, res.Error(), "no mx record found for z.local")
+	require.ErrorContains(t, res.Err(), "no domain part in invalid")
+	require.ErrorContains(t, res.Err(), "no mail server found for z.local")
 
 	require.Equal(t, []Server{
 		{
@@ -140,32 +176,50 @@ func TestRecipients(t *testing.T) {
 	}, res.Servers)
 }
 
-func TestSliceEqual(t *testing.T) {
-	require.True(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-		),
-	)
+// A failed lookup fails only the recipients of its domain, temporarily, the
+// others are resolved.
+func TestRecipientsDNSError(t *testing.T) {
+	res, err := New(testDNS).Recipients(t.Context(), []string{"test@a.local", "test@y.local", "test2@y.local"})
+	require.ErrorContains(t, err, "realerror")
+	require.Equal(t, []Server{{Addresses: [][]string{{"smtpa.local:25"}}, Rcpts: []string{"test@a.local"}}}, res.Servers)
+	require.Len(t, res.Failures, 1)
+	require.Equal(t, []string{"test@y.local", "test2@y.local"}, res.Failures[0].Rcpts)
+	require.ErrorIs(t, res.Failures[0].Error, errReal)
+	require.True(t, res.Failures[0].Temporary())
+}
 
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpde.local"}},
-		),
-	)
+// net.Resolver returns the valid MX records together with an error if some are
+// malformed, the valid ones are used.
+func TestLookupMalformedRecords(t *testing.T) {
+	dns := &partialDNS{}
+	got, err := New(dns).Lookup(t.Context(), "partial.local")
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"smtpa.local:25"}}, got)
+}
 
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local", "test.local"}},
-		),
-	)
+type partialDNS struct{}
 
-	require.False(t,
-		sliceEqual(
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}, {"test"}},
-			[][]string{{"smtpa.local", "smtpb.local"}, {"smtpc.local", "smtpd.local"}},
-		),
-	)
+func (partialDNS) LookupMX(context.Context, string) ([]*net.MX, error) {
+	return []*net.MX{{Host: "smtpa.local.", Pref: 1}}, &net.DNSError{Err: "cannot unmarshal DNS message"}
+}
+
+func (partialDNS) LookupHost(context.Context, string) ([]string, error) { return nil, errNotFound }
+
+type unsortedDNS struct{}
+
+func (unsortedDNS) LookupMX(context.Context, string) ([]*net.MX, error) {
+	return []*net.MX{
+		{Host: "backup.example.", Pref: 20},
+		{Host: "primary.example.", Pref: 10},
+		{Host: "backup2.example.", Pref: 20},
+	}, nil
+}
+
+func (unsortedDNS) LookupHost(context.Context, string) ([]string, error) { return nil, errNotFound }
+
+// A DNS returning the records unsorted doesn't merge the preference groups.
+func TestLookupUnsortedRecords(t *testing.T) {
+	got, err := New(unsortedDNS{}).Lookup(t.Context(), "x.example")
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"primary.example:25"}, {"backup.example:25", "backup2.example:25"}}, got)
 }

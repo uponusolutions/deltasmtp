@@ -19,6 +19,15 @@ func TestBdatWriterWithoutSize(t *testing.T) {
 		require.Equal(t, "BDAT 1\r\naBDAT 1\r\nbBDAT 0 LAST\r\n", buf.String())
 	})
 
+	// An empty write sends nothing, "BDAT 0" without LAST is invalid.
+	t.Run("EmptyWrite", func(t *testing.T) {
+		var buf bytes.Buffer
+		d := smtpwriter.NewBdat(bufio.NewWriter(&buf), func() error { return nil }, 0)
+		writeChunks(t, d, "a", "", "b")
+		require.NoError(t, d.Close())
+		require.Equal(t, "BDAT 1\r\naBDAT 1\r\nbBDAT 0 LAST\r\n", buf.String())
+	})
+
 	t.Run("WithError", func(t *testing.T) {
 		var buf bytes.Buffer
 		d := smtpwriter.NewBdat(bufio.NewWriter(&buf), func() error { return errors.New("failed") }, 0)
@@ -34,16 +43,32 @@ func TestBdatWriterError(t *testing.T) {
 		d := smtpwriter.NewBdat(bufio.NewWriter(&buf), func() error { return nil }, 1)
 		writeChunks(t, d, "a")
 		_, err := d.Write([]byte("b"))
-		require.ErrorContains(t, err, "got more bytes")
+		require.ErrorIs(t, err, smtpwriter.ErrSize)
 	})
 
-	// Missing bytes are filled with \x00
+	// A short message isn't padded, it is an error.
 	t.Run("ErrorTooLess", func(t *testing.T) {
 		var buf bytes.Buffer
-		d := smtpwriter.NewBdat(bufio.NewWriter(&buf), func() error { return nil }, 3)
+		w := bufio.NewWriter(&buf)
+		d := smtpwriter.NewBdat(w, func() error { return nil }, 3)
 		writeChunks(t, d, "a", "b")
-		require.NoError(t, d.Close())
-		require.Equal(t, "BDAT 3 LAST\r\nab\x00", buf.String())
+		require.ErrorIs(t, d.Close(), smtpwriter.ErrSize)
+		require.NoError(t, w.Flush())
+		require.Equal(t, "BDAT 3 LAST\r\nab", buf.String())
+	})
+
+	// RFC 3030 section 2: no BDAT after a rejected chunk, the rejection is
+	// returned by every further Write and by Close.
+	t.Run("NothingAfterRejection", func(t *testing.T) {
+		var buf bytes.Buffer
+		errRejected := errors.New("554 rejected")
+		d := smtpwriter.NewBdat(bufio.NewWriter(&buf), func() error { return errRejected }, 0)
+		_, err := d.Write([]byte("a"))
+		require.ErrorIs(t, err, errRejected)
+		_, err = d.Write([]byte("b"))
+		require.ErrorIs(t, err, errRejected)
+		require.ErrorIs(t, d.Close(), errRejected)
+		require.Equal(t, "BDAT 1\r\na", buf.String())
 	})
 }
 

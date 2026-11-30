@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/server"
 )
 
@@ -31,11 +32,7 @@ func TestServerChunkingDefault(t *testing.T) {
 		{name: "disabled", opts: []server.Option{server.WithEnableCHUNKING(false)}, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, s, c, _, caps := testServerEhlo(t, nil, tc.opts...)
-			defer func() {
-				_ = s.Close()
-				_ = c.Close()
-			}()
+			_, _, _, _, caps := testServerEhlo(t, nil, tc.opts...)
 
 			require.Equal(t, tc.want, caps["CHUNKING"], "CHUNKING advertised")
 		})
@@ -44,11 +41,7 @@ func TestServerChunkingDefault(t *testing.T) {
 
 // TestServerBdatDiscard checks if a BDAT chunk is discarded if it is issued directly after connection.
 func TestServerBdatDiscard(t *testing.T) {
-	_, s, c, scanner, caps := testServerEhlo(t, nil, server.WithEnableCHUNKING(true))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
+	_, _, c, scanner, caps := testServerEhlo(t, nil, server.WithEnableCHUNKING(true))
 	require.True(t, caps["CHUNKING"], "server does not advertise CHUNKING")
 
 	// MAIL FROM as chunk content
@@ -62,11 +55,7 @@ func TestServerBdatDiscard(t *testing.T) {
 
 // TestServerBdatDiscard checks if a BDAT chunk is discarded if it is issued without recipients.
 func TestServerBdatNoRecipientsDiscard(t *testing.T) {
-	_, s, c, scanner, caps := testServerEhlo(t, nil, server.WithEnableCHUNKING(true))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
+	_, _, c, scanner, caps := testServerEhlo(t, nil, server.WithEnableCHUNKING(true))
 	require.True(t, caps["CHUNKING"], "server does not advertise CHUNKING")
 
 	expect(t, c, scanner, "MAIL FROM:<alice@wonderland.book>", "250 2.0.0")
@@ -91,12 +80,8 @@ func writeSlowly(c net.Conn, s string, parts int, pause time.Duration) {
 
 // BDAT uses the data timeout, a chunk taking longer than the read timeout must succeed.
 func TestServerBdatCommandTimeoutSlowChunk(t *testing.T) {
-	be, s, c, scanner, _ := testServerEhlo(t, nil,
+	be, _, c, scanner, _ := testServerEhlo(t, nil,
 		server.WithEnableCHUNKING(true), server.WithCommandTimeout(150*time.Millisecond))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
 
 	send(t, c, scanner, "MAIL FROM:<alice@wonderland.book>")
 	send(t, c, scanner, "RCPT TO:<bob@wonderland.book>")
@@ -112,12 +97,8 @@ func TestServerBdatCommandTimeoutSlowChunk(t *testing.T) {
 
 // Discarding a BDAT chunk uses the data timeout, it may take longer than the read timeout.
 func TestServerBdatCommandTimeoutSlowDiscard(t *testing.T) {
-	_, s, c, scanner, _ := testServerEhlo(t, nil,
+	_, _, c, scanner, _ := testServerEhlo(t, nil,
 		server.WithEnableCHUNKING(true), server.WithCommandTimeout(150*time.Millisecond))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
 
 	send(t, c, scanner, "MAIL FROM:<alice@wonderland.book>")
 
@@ -132,12 +113,8 @@ func TestServerBdatCommandTimeoutSlowDiscard(t *testing.T) {
 
 // A client going silent in the middle of a BDAT chunk is disconnected after the data timeout.
 func TestServerBdatDataTimeoutStalled(t *testing.T) {
-	_, s, c, scanner, _ := testServerEhlo(t, nil,
+	_, _, c, scanner, _ := testServerEhlo(t, nil,
 		server.WithEnableCHUNKING(true), server.WithDataTimeout(100*time.Millisecond))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
 
 	send(t, c, scanner, "MAIL FROM:<alice@wonderland.book>")
 	send(t, c, scanner, "RCPT TO:<bob@wonderland.book>")
@@ -148,12 +125,8 @@ func TestServerBdatDataTimeoutStalled(t *testing.T) {
 
 // The data timeout covers all chunks of a BDAT transfer, including the command lines in between.
 func TestServerBdatDataTimeoutWholeTransfer(t *testing.T) {
-	_, s, c, scanner, _ := testServerEhlo(t, nil,
+	_, _, c, scanner, _ := testServerEhlo(t, nil,
 		server.WithEnableCHUNKING(true), server.WithDataTimeout(150*time.Millisecond))
-	defer func() {
-		_ = s.Close()
-		_ = c.Close()
-	}()
 
 	send(t, c, scanner, "MAIL FROM:<alice@wonderland.book>")
 	send(t, c, scanner, "RCPT TO:<bob@wonderland.book>")
@@ -170,4 +143,185 @@ func TestServerBdatDataTimeoutWholeTransfer(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	require.FailNow(t, "expected the data timeout to end the BDAT transfer")
+}
+
+func TestServer_Chunking(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8 LAST\r\n")
+	_, _ = io.WriteString(c, "Hey :3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	require.Len(t, be.messages, 1)
+	require.Empty(t, be.anonmsgs)
+	msg := be.messages[0]
+	require.Equal(t, "root@nsa.gov", msg.From)
+	require.Equal(t, []string{"root@gchq.gov.uk"}, msg.To)
+	require.Equal(t, "Hey <3\r\nHey :3\r\n", string(msg.Data))
+}
+
+func TestServer_Chunking_Large(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true), server.WithMaxLineLength(100))
+
+	largeMessage := strings.Repeat("a", 5000)
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT "+strconv.Itoa(len(largeMessage)+2)+"\r\n")
+	_, _ = io.WriteString(c, largeMessage+"\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8 LAST\r\n")
+	_, _ = io.WriteString(c, "Hey :3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	require.Len(t, be.messages, 1)
+	require.Empty(t, be.anonmsgs)
+	msg := be.messages[0]
+	require.Equal(t, "root@nsa.gov", msg.From)
+	require.Equal(t, []string{"root@gchq.gov.uk"}, msg.To)
+	require.Equal(t, largeMessage+"\r\nHey :3\r\n", string(msg.Data))
+}
+
+func TestServer_Chunking_Reset(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+	be.dataErrors = make(chan error, 10)
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	// Client changed its mind... Note, in this case Data method error is discarded and not returned to the cilent.
+	expect(t, c, scanner, "RSET", "250 ")
+	require.ErrorIs(t, <-be.dataErrors, deltasmtp.ErrBDATReset)
+
+	send(t, c, scanner, "MAIL FROM: root@nsa.gov")
+	send(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>")
+	send(t, c, scanner, "DATA")
+	expect(t, c, scanner, "Hey <3\r\n.", "250 ")
+
+	require.Len(t, be.messages, 1)
+	require.Empty(t, be.anonmsgs)
+}
+
+func TestServer_Chunking_Close(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+	be.dataErrors = make(chan error, 10)
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	// Client changed its mind... Note, in this case Data method error is discarded and not returned to the cilent.
+	expect(t, c, scanner, "QUIT", "221 ")
+	require.ErrorIs(t, <-be.dataErrors, deltasmtp.ErrBDATQuit)
+}
+
+func TestServer_Chunking_ClosedInTheMiddle(t *testing.T) {
+	be := &backend{dataErrors: make(chan error, 10), closeErrors: make(chan error, 1)}
+	_, _, c, scanner := testServerAuthenticated(t, be, server.WithEnableCHUNKING(true))
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <")
+
+	// Bye!
+	_ = c.Close()
+
+	require.ErrorIs(t, <-be.dataErrors, io.ErrUnexpectedEOF)
+	// The session learns that the connection broke, it didn't end cleanly.
+	require.ErrorIs(t, <-be.closeErrors, io.ErrUnexpectedEOF)
+}
+
+func TestServer_Chunking_EarlyError(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+
+	be.dataErr = deltasmtp.NewStatus(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "555 5.0.0 I failed")
+}
+
+func TestServer_Chunking_EarlyErrorDuringChunk(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+
+	be.dataErr = deltasmtp.NewStatus(555, deltasmtp.EnhancedCode{5, 0, 0}, "I failed").Err()
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+
+	// Noop is send before failure has read, to check if pipelining is working.
+	_, _ = io.WriteString(c, "NOOP\r\n")
+
+	requirePrefix(t, readReply(t, c, scanner), "555 5.0.0 I failed")
+
+	// See that command stream state is not corrupted e.g. server is still not
+	// waiting for remaining chunk octets.
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+}
+
+func TestServer_Chunking_tooLongMessage(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil, server.WithMaxMessageBytes(50), server.WithEnableCHUNKING(true))
+
+	send(t, c, scanner, "MAIL FROM:<root@nsa.gov>")
+	send(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>")
+	_, _ = io.WriteString(c, "BDAT 30\r\n")
+	_, _ = io.WriteString(c, "This is a very long message.\r\n")
+	scanOk(t, c, scanner)
+
+	_, _ = io.WriteString(c, "BDAT 96 LAST\r\n")
+	_, _ = io.WriteString(c, "Much longer than you can possibly imagine.\r\n")
+	_, _ = io.WriteString(c, "And much longer than the server's MaxMessageBytes.\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "552 ")
+
+	require.Empty(t, be.messages)
+	require.Empty(t, be.anonmsgs)
+}
+
+func TestServer_Chunking_Binarymime(t *testing.T) {
+	be, _, c, scanner := testServerAuthenticated(t, nil,
+		server.WithEnableBINARYMIME(true),
+		server.WithEnableCHUNKING(true),
+	)
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov> BODY=BINARYMIME", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8\r\n")
+	_, _ = io.WriteString(c, "Hey <3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 8 LAST\r\n")
+	_, _ = io.WriteString(c, "Hey :3\r\n")
+	requirePrefix(t, readReply(t, c, scanner), "250 ")
+
+	require.Len(t, be.messages, 1)
+	require.Empty(t, be.anonmsgs)
+	msg := be.messages[0]
+	require.Equal(t, "root@nsa.gov", msg.From)
+	require.Equal(t, []string{"root@gchq.gov.uk"}, msg.To)
+	require.Equal(t, "Hey <3\r\nHey :3\r\n", string(msg.Data))
 }

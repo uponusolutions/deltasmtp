@@ -2,33 +2,17 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/uponusolutions/deltasmtp/server"
-	"github.com/uponusolutions/deltasmtp/tester"
 )
-
-const authPlain = "AUTH PLAIN AHVzZXJuYW1lAHBhc3N3b3Jk"
-
-// tlsConfig returns a server TLS config with a certificate for localhost.
-func tlsConfig(t *testing.T) *tls.Config {
-	t.Helper()
-	cert, err := tester.GenX509KeyPair("localhost")
-	require.NoError(t, err)
-	return &tls.Config{Certificates: []tls.Certificate{cert}}
-}
-
-// ehlo sends EHLO and reads the complete multiline reply.
-func ehlo(t *testing.T, c net.Conn, scanner *bufio.Scanner) {
-	t.Helper()
-	requirePrefix(t, send(t, c, scanner, "EHLO localhost"), "250-")
-	readCaps(t, c, scanner)
-}
 
 func TestServerEnforceSecureConnection(t *testing.T) {
 	_, _, c, scanner, caps := testServerEhlo(t, nil, server.WithEnforceSecureConnection(true))
@@ -125,7 +109,6 @@ func TestServerTLSHandshakeTimeoutImplicitTLS(t *testing.T) {
 		server.WithImplicitTLS(true),
 		server.WithTLSConfig(tlsConfig(t)),
 		server.WithTLSHandshakeTimeout(100*time.Millisecond))
-	defer func() { _ = c.Close() }()
 
 	requireClosedWithin(t, c, 2*time.Second)
 }
@@ -136,8 +119,77 @@ func TestServerTLSHandshakeTimeoutStartTLS(t *testing.T) {
 	_, _, c, scanner, _ := testServerEhlo(t, nil,
 		server.WithTLSConfig(tlsConfig(t)),
 		server.WithTLSHandshakeTimeout(100*time.Millisecond))
-	defer func() { _ = c.Close() }()
 
 	expect(t, c, scanner, "STARTTLS", "220 ")
 	requireClosedWithin(t, c, 2*time.Second)
+}
+
+// The STARTTLS reply is sent even if the client pipelined a command after it,
+// the plain text command is discarded.
+func TestServerStartTLSPipelined(t *testing.T) {
+	cfg := tlsConfig(t)
+	_, _, c, _, _ := testServerEhlo(t, nil, server.WithTLSConfig(cfg))
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+
+	_, _ = io.WriteString(c, "STARTTLS\r\nRSET\r\n")
+	buf := make([]byte, 30)
+	_, err := io.ReadFull(c, buf)
+	require.NoError(t, err)
+	require.Equal(t, "220 2.0.0 Ready to start TLS\r\n", string(buf))
+}
+
+// With implicit TLS the handshake is done before NewSession, the backend sees
+// the TLS state (e.g. to check a client certificate).
+func TestServerImplicitTLSHandshakeBeforeNewSession(t *testing.T) {
+	be := &backend{clientTls: true}
+	handshakeComplete := make(chan bool, 1)
+	newSession := server.BackendFunc(func(ctx context.Context, c *server.Conn) (context.Context, server.Session, error) {
+		state, _ := c.TLSConnectionState()
+		handshakeComplete <- state.HandshakeComplete
+		return be.NewSession(ctx, c)
+	})
+	_, _, _, scanner := testServer(t, be,
+		server.WithImplicitTLS(true),
+		server.WithTLSConfig(tlsConfig(t)),
+		server.WithBackend(newSession))
+
+	require.True(t, scanner.Scan())
+	requirePrefix(t, scanner.Text(), "220 ")
+	require.True(t, <-handshakeComplete)
+}
+
+// Close right after STARTTLS closes the TLS connection, the connection swap
+// and Close don't race (run with -race).
+func TestServerCloseAfterStartTLS(t *testing.T) {
+	for range 20 {
+		_, s, c, scanner, _ := testServerEhlo(t, nil, server.WithTLSConfig(tlsConfig(t)))
+		expect(t, c, scanner, "STARTTLS", "220 ")
+
+		tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+		require.NoError(t, tc.Handshake())
+		require.NoError(t, s.Close())
+
+		_ = tc.SetDeadline(time.Now().Add(5 * time.Second))
+		_, err := io.Copy(io.Discard, tc)
+		require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "connection must be closed")
+	}
+}
+
+// The greeting after an implicit TLS handshake is written under the command
+// timeout, not the remaining handshake deadline: a slow NewSession (e.g. DNS
+// lookups) doesn't lose it.
+func TestServerImplicitTLSSlowNewSessionGreets(t *testing.T) {
+	be := &backend{clientTls: true}
+	slow := server.BackendFunc(func(ctx context.Context, c *server.Conn) (context.Context, server.Session, error) {
+		time.Sleep(300 * time.Millisecond)
+		return be.NewSession(ctx, c)
+	})
+	_, _, _, scanner := testServer(t, be,
+		server.WithImplicitTLS(true),
+		server.WithTLSConfig(tlsConfig(t)),
+		server.WithTLSHandshakeTimeout(200*time.Millisecond),
+		server.WithBackend(slow))
+
+	require.True(t, scanner.Scan(), "no greeting")
+	requirePrefix(t, scanner.Text(), "220 ")
 }

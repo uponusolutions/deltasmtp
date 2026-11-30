@@ -22,7 +22,8 @@ func DefaultConfig() Config {
 		// 30 seconds, very generous
 		dialTimeout: 30 * time.Second,
 
-		// Doubled maximum line length per RFC 5321 (Section 4.5.3.1.6)
+		// Reply lines are at most 512 octets (RFC 5321 section 4.5.3.1.5),
+		// generous for servers that exceed it.
 		maxLineLength: 2000,
 
 		// Max lines of a single (multiline) server response.
@@ -50,28 +51,9 @@ func DefaultConfig() Config {
 	}
 }
 
-// Security describes how the connection is etablished.
-type Security int32
-
-const (
-	// SecurityPreferStartTLS tries to use StartTls but fallbacks to plain.
-	//
-	// Security note: this is opportunistic TLS and an active attacker can
-	// force the fallback to plain. Any authentication performed afterwards
-	// sends the credentials unencrypted. Use SecurityStartTLS or SecurityTLS
-	// if credentials must never be sent in plain text.
-	SecurityPreferStartTLS Security = 0
-	// SecurityPlain is always just a plain connection.
-	SecurityPlain Security = 1
-	// SecurityTLS does a implicit tls connection.
-	SecurityTLS Security = 2
-	// SecurityStartTLS always does starttls.
-	SecurityStartTLS Security = 3
-)
-
 // Config contains all configuration needed to configure a smtp client.
 type Config struct {
-	localName string // the name to use in HELO/EHLO/LHLO
+	localName string // the name to use in HELO/EHLO
 
 	// Time to wait for tls handshake to succeed.
 	tlsHandshakeTimeout time.Duration
@@ -88,17 +70,17 @@ type Config struct {
 	// Time for a whole DATA or BDAT transfer, including the reply to the end of the message.
 	dataTimeout time.Duration
 
-	// Max line length, defaults to 2000
+	// Max length of a reply line, defaults to 2000.
 	maxLineLength int
 
 	// Max lines of a single (multiline) response, defaults to 512.
 	// A zero or negative value disables the limit.
 	maxResponseLines int
 
-	// Reader size
+	// Size of the read buffer, defaults to 4 KiB.
 	readerSize int
 
-	// Writer size
+	// Size of the write buffer, defaults to 32 KiB.
 	writerSize int
 
 	// Use chunking (BDAT) if the server supports it, defaults to true.
@@ -145,7 +127,9 @@ func WithDialTimeout(dialTimeout time.Duration) Option {
 
 // WithDialControl sets the net.Dialer.Control of the connections.
 // It is called with the resolved address before connecting, an error refuses the connection.
-// This lets callers refuse addresses, e.g. internal networks for servers users configure.
+// This lets callers refuse addresses, e.g. internal networks for servers users configure
+// or MX servers of untrusted recipient domains. It is the only check of the address
+// actually connected to. Defaults to nil, which allows every address.
 func WithDialControl(control func(network, address string, c syscall.RawConn) error) Option {
 	return func(c *Config) {
 		c.dialControl = control
@@ -160,14 +144,17 @@ func WithTLSHandshakeTimeout(tlsHandshakeTimeout time.Duration) Option {
 	}
 }
 
-// WithLocalName sets the HELO local name.
+// WithLocalName sets the name sent with EHLO and HELO (a domain or an address
+// literal, RFC 5321 section 4.1.1.1), it must not be empty or contain CR or LF:
+// Hello fails then. Defaults to "localhost".
 func WithLocalName(localName string) Option {
 	return func(c *Config) {
 		c.localName = localName
 	}
 }
 
-// WithMaxLineLength sets the max line length.
+// WithMaxLineLength sets the maximum length of a reply line, a longer reply closes
+// the connection. Defaults to 2000, zero (or a negative value) disables the limit.
 func WithMaxLineLength(maxLineLength int) Option {
 	return func(c *Config) {
 		c.maxLineLength = maxLineLength
@@ -183,11 +170,11 @@ func WithMaxResponseLines(maxResponseLines int) Option {
 	}
 }
 
-// WithChunking sets if chunking (BDAT, RFC 3030) is used when the server
+// WithEnableCHUNKING sets if chunking (BDAT, RFC 3030) is used when the server
 // supports it. It is enabled by default. If disabled, DATA is used.
 //
 // A message of known size is always sent as a single chunk.
-func WithChunking(enabled bool) Option {
+func WithEnableCHUNKING(enabled bool) Option {
 	return func(c *Config) {
 		c.chunking = enabled
 	}
@@ -208,10 +195,10 @@ func WithChunkingBufferSize(chunkingBufferSize int) Option {
 	}
 }
 
-// WithPipelining sets if pipelining (RFC 2920) is used when the server
+// WithEnablePIPELINING sets if pipelining (RFC 2920) is used when the server
 // supports it. It is enabled by default. If disabled, every command waits for
 // its reply before the next one is sent.
-func WithPipelining(enabled bool) Option {
+func WithEnablePIPELINING(enabled bool) Option {
 	return func(c *Config) {
 		c.pipelining = enabled
 	}

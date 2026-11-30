@@ -45,7 +45,7 @@ func newVerifyServer(t *testing.T, pipelining bool) (*tester.FakeServer, []Optio
 	return srv, []Option{
 		WithServerAddresses(addr),
 		WithSecurity(SecurityPlain),
-		WithBasic(client.WithPipelining(pipelining)),
+		WithBasic(client.WithEnablePIPELINING(pipelining)),
 	}
 }
 
@@ -297,7 +297,7 @@ func TestVerifier_MaxRecipients(t *testing.T) {
 				addr := startServer(t, be, opts...)
 
 				res, err := Verify(t.Context(), VerifyRcpt, "alice@internal.com", rcpts,
-					withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithPipelining(pipelining)))
+					withTestServer(addr), WithMaxRecipients(0), WithBasic(client.WithEnablePIPELINING(pipelining)))
 				require.NoError(t, err)
 				assert.Equal(t, accepted, res.Accepted)
 				require.Len(t, res.Failures, 2)
@@ -312,4 +312,21 @@ func TestVerifier_MaxRecipients(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A server allowing fewer recipients than its RCPTMAX: the limit learned from
+// the rejection for too many recipients wins, the recipient is checked in a new
+// transaction instead of being rejected again.
+func TestVerifier_LearnedLimitBelowRcptMax(t *testing.T) {
+	var mails, sent atomic.Int32
+	addr := startServer(t, postfixBackend(&mails, &sent), server.WithMaxRecipients(10))
+	rcpts := []string{"a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"}
+
+	res, err := Verify(t.Context(), VerifyRcpt, "alice@internal.com", rcpts,
+		withTestServer(addr), WithBasic(client.WithEnablePIPELINING(false)))
+	require.NoError(t, err)
+	assert.Equal(t, rcpts, res.Accepted)
+	assert.Empty(t, res.Failures)
+	assert.EqualValues(t, 3, mails.Load())
+	assert.EqualValues(t, len(rcpts)+1, sent.Load(), "c is rejected once")
 }

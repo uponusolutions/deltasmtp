@@ -6,11 +6,12 @@ import (
 	"io"
 )
 
-// ErrClosed is returned by a write to a closed BdatBuffered.
+// ErrClosed is returned by Write, ReadFrom and Close of a closed BdatBuffered.
+// The client also returns it for any closed message writer (DATA too).
 var ErrClosed = errors.New("smtp: write to closed content writer")
 
 // NewBdatWriterBuffered returns a writer that can be used to write bdat commands to w.
-// The caller should close the BdatWriter before the next call to a method on w.
+// The caller has to close it before the next call to a method on w.
 // Without a buffer (len(buffer) == 0) the unbuffered bdat writer is returned,
 // buffering into an empty buffer would never make progress.
 func NewBdatWriterBuffered(writer *bufio.Writer, read func() error, size int, buffer []byte) io.WriteCloser {
@@ -30,6 +31,8 @@ type BdatBuffered struct {
 	writer   Bdat
 	// closed is set by Close and Discard, the buffer may be reused by then.
 	closed bool
+	// peek holds the byte ReadFrom reads to learn whether a full buffer is the last chunk.
+	peek [1]byte
 }
 
 // Reset sets d up to write a new message like NewBdatWriterBuffered, the buffer
@@ -46,13 +49,27 @@ func (d *BdatBuffered) ReadFrom(r io.Reader) (n int64, err error) {
 	if d.closed {
 		return 0, ErrClosed
 	}
+	if d.writer.err != nil {
+		return 0, d.writer.err
+	}
 	for {
-		if err = d.flushFull(); err != nil {
-			return n, err
+		var p int
+		var errRead error
+		if d.position < len(d.buffer) {
+			p, errRead = r.Read(d.buffer[d.position:])
+			d.position += p
+		} else {
+			// Full: one more byte tells whether the buffer is the last chunk.
+			p, errRead = r.Read(d.peek[:])
+			if p > 0 {
+				if err = d.flushFull(); err != nil {
+					return n, err
+				}
+				d.buffer[0] = d.peek[0]
+				d.position = 1
+			}
 		}
-		p, errRead := r.Read(d.buffer[d.position:])
 		n += int64(p)
-		d.position += p
 		switch {
 		case errRead == io.EOF: // not returned, see io.Copy
 			return n, nil
@@ -94,8 +111,12 @@ func (d *BdatBuffered) write(b []byte) (int, error) {
 	return n, nil
 }
 
-// flushFull sends the buffer as bdat chunk if it is full.
+// flushFull sends the buffer as bdat chunk if it is full. After a failed chunk
+// it returns its error, nothing more is buffered or sent.
 func (d *BdatBuffered) flushFull() error {
+	if d.writer.err != nil {
+		return d.writer.err
+	}
 	if d.position < len(d.buffer) {
 		return nil
 	}

@@ -1,4 +1,4 @@
-package deltasmtp
+package sender
 
 import (
 	"testing"

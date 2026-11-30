@@ -1,6 +1,7 @@
 package mailer
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -21,24 +22,33 @@ func open[M Message](msg M) (content, error) {
 	case []byte:
 		return content{data: m}, nil
 	case func() io.Reader:
-		return content{r: m()}, nil
+		if r := m(); r != nil {
+			return content{r: r}, nil
+		}
 	case func() (io.ReadCloser, error):
 		r, err := m()
 		if err != nil {
 			return content{}, fmt.Errorf("mailer: open message: %w", err)
 		}
-		return content{r: r}, nil
+		if r != nil {
+			return content{r: r}, nil
+		}
 	default:
 		panic("unreachable")
 	}
+	// Without the check it would be sent as an empty message.
+	return content{}, errNilReader
 }
+
+// errNilReader is returned for a message function returning a nil reader.
+var errNilReader = errors.New("mailer: the message function returned a nil reader")
 
 // size returns the size of the message, 0 if unknown.
 func (m content) size() int {
 	if m.r == nil {
 		return len(m.data) + len(m.str)
 	}
-	if l, ok := m.r.(Len); ok {
+	if l, ok := m.r.(interface{ Len() int }); ok {
 		return l.Len()
 	}
 	return 0
@@ -58,13 +68,14 @@ func (m content) writeTo(w io.Writer) error {
 		return err
 	}
 
-	buf := getCopyBuffer()
-	defer copyBuffers.Put(buf)
 	if m.r != nil {
-		_, err := io.CopyBuffer(w, m.r, *buf)
+		_, err := io.Copy(w, m.r) // the content implements io.ReaderFrom, no buffer is allocated
 		return err
 	}
+
 	// []byte(m.str), also by io.WriteString, would copy the whole message.
+	buf := getCopyBuffer()
+	defer copyBuffers.Put(buf)
 	for s := m.str; len(s) > 0; {
 		n := copy(*buf, s)
 		if _, err := w.Write((*buf)[:n]); err != nil {
@@ -75,7 +86,7 @@ func (m content) writeTo(w io.Writer) error {
 	return nil
 }
 
-// copyBuffers avoids that io.Copy allocates 32 KB for every message.
+// copyBuffers holds the buffers to write a string message without copying it at once.
 var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {

@@ -9,7 +9,7 @@ type Mail struct {
 	Data       []byte
 }
 
-// LookupKey call LookupKey for current mail.
+// LookupKey returns the key of m, see the package function LookupKey.
 func (m *Mail) LookupKey() string {
 	return m.From + "+" + strings.Join(m.Recipients, "+")
 }

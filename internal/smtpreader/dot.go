@@ -16,6 +16,7 @@ type Dot struct {
 	state   int
 	limited bool
 	n       int64 // Maximum bytes remaining.
+	err     error // sticky, see Err
 }
 
 // NewDot creates a new dot reader.
@@ -36,6 +37,9 @@ func (r *Dot) Reset(reader *bufio.Reader, maxMessageBytes int64) {
 	}
 }
 
+// crlfdot starts a line with a leading dot, possibly the end of data line.
+var crlfdot = []byte("\r\n.")
+
 const (
 	stateBegin = iota // Initial state, beginning of first line.
 	stateLine         // Somewhere inside a line.
@@ -52,6 +56,13 @@ const (
 func (r *Dot) Read(b []byte) (int, error) {
 	if r.state == stateEOF {
 		return 0, io.EOF
+	}
+	if r.err != nil {
+		return 0, r.err
+	}
+	if len(b) == 0 {
+		// io.Reader allows reading nothing, the states below write to b[0].
+		return 0, nil
 	}
 
 	if r.limited {
@@ -79,10 +90,14 @@ func (r *Dot) Read(b []byte) (int, error) {
 		skipped += 2
 		if len(c) >= 5 && c[3] == '\r' && c[4] == '\n' {
 			r.state = stateEOF
-			skipped += 2 // skip .\n\r
+			skipped += 2 // skip \r\n of the end of data line
 			return r.finalize(n, skipped, err)
 		}
 		r.state = stateLine
+		if err != nil && incompleteEnd(c[3:]) {
+			skipped += len(c) - 3
+			return r.finalize(n, skipped, err)
+		}
 		b = b[1:]
 		c = c[3:]
 	case stateBegin:
@@ -93,12 +108,12 @@ func (r *Dot) Read(b []byte) (int, error) {
 
 		if c[0] == '.' {
 			// need to check .\r\n
-			if len(c) < 3 {
+			if len(c) < 3 && (err == nil || incompleteEnd(c[1:])) {
 				return r.finalize(n, skipped, err)
 			}
 
 			// already finish, empty data
-			if c[1] == '\r' && c[2] == '\n' {
+			if len(c) >= 3 && c[1] == '\r' && c[2] == '\n' {
 				skipped += 3
 				r.state = stateEOF
 				return r.finalize(n, skipped, err)
@@ -112,7 +127,7 @@ func (r *Dot) Read(b []byte) (int, error) {
 	}
 
 	for {
-		i := bytes.Index(c, deltasmtp.Crlfdot)
+		i := bytes.Index(c, crlfdot)
 
 		// No full \r\n. found.
 		if i == -1 {
@@ -131,8 +146,9 @@ func (r *Dot) Read(b []byte) (int, error) {
 			break
 		}
 
-		// i is \r, \n.\r\n needs to be accessible
-		if len(c)-1 < i+4 {
+		// i is \r, \n.\r\n needs to be accessible. Not at the end of the
+		// input with a stuffed line: decoded below.
+		if len(c)-1 < i+4 && (err == nil || incompleteEnd(c[i+3:])) {
 			if err != nil {
 				n += copy(b, c[:i+2])
 				if len(b) >= len(c[:i+2]) {
@@ -153,7 +169,7 @@ func (r *Dot) Read(b []byte) (int, error) {
 		p := copy(b, c[:i+2])
 		n += p
 
-		// b was to small
+		// b was too small
 		if p < i+2 {
 			// we only wrote \r
 			if i+2-p == 1 {
@@ -163,8 +179,8 @@ func (r *Dot) Read(b []byte) (int, error) {
 			break
 		}
 
-		// The end \r\n.\n\r
-		if c[i+3] == '\r' && c[i+4] == '\n' {
+		// The end of data line \r\n.\r\n
+		if i+4 < len(c) && c[i+3] == '\r' && c[i+4] == '\n' {
 			r.state = stateEOF
 			skipped += 3 // skip .\r\n
 			break
@@ -178,8 +194,15 @@ func (r *Dot) Read(b []byte) (int, error) {
 	return r.finalize(n, skipped, err)
 }
 
+// incompleteEnd reports whether rest, what the input ended with after a dot
+// starting a line, may be the start of the end of data line ".\r\n": nothing or
+// "\r". It isn't content then, otherwise the dot is a stuffed one.
+func incompleteEnd(rest []byte) bool {
+	return len(rest) == 0 || len(rest) == 1 && rest[0] == '\r'
+}
+
 func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
-	// n + skipped is always smaller then what was peeked,
+	// n + skipped is never more than what was peeked,
 	// so it is guaranteed to work
 	_, _ = r.r.Discard(n + skipped)
 
@@ -197,8 +220,18 @@ func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
 	} else if err == nil && r.state == stateEOF {
 		err = io.EOF
 	}
+	if err != nil && err != io.EOF { //nolint:errorlint // set above, unwrapped
+		r.err = err
+	}
 
 	return n, err
+}
+
+// Err returns the sticky error of Read, nil if there was none (io.EOF isn't an
+// error). After an error every Read returns it again: the rest of the message
+// can't be read, a backend that ignored it can't have the message accepted.
+func (r *Dot) Err() error {
+	return r.err
 }
 
 func (r *Dot) peek(blen int) ([]byte, error) {

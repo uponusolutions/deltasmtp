@@ -29,14 +29,10 @@ func limitTestServer(t *testing.T, be *backend, maxMessageBytes int64) (*backend
 	}
 	be.closeErrors = make(chan error, 1)
 
-	be, s, c, scanner := testServerAuthenticated(t, be,
+	be, _, c, scanner := testServerAuthenticated(t, be,
 		server.WithMaxMessageBytes(maxMessageBytes),
 		server.WithEnableCHUNKING(true),
 	)
-	t.Cleanup(func() {
-		_ = c.Close()
-		_ = s.Close()
-	})
 
 	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
 	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
@@ -98,7 +94,7 @@ func TestServerLimit_Data_BackendSwallowsError(t *testing.T) {
 func TestServerLimit_Data_BackendRejectsWithoutReading(t *testing.T) {
 	// The backend rejects the message without reading it, the server discards
 	// the rest itself and hits the limit while doing so.
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	be, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 50)
 
 	expect(t, c, scanner, "DATA", "354 ")
@@ -110,7 +106,7 @@ func TestServerLimit_Data_BackendRejectsWithoutReading(t *testing.T) {
 
 func TestServerLimit_Data_BackendRejectsWithinLimit(t *testing.T) {
 	// Rejecting a message within the limit keeps the connection usable.
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	_, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 50)
 
 	expect(t, c, scanner, "DATA", "354 ")
@@ -123,7 +119,7 @@ func TestServerLimit_Data_BackendRejectsWithinLimit(t *testing.T) {
 
 func TestServerLimit_Data_RejectedEndOfDataEndsTransaction(t *testing.T) {
 	// A message rejected after the end of data ends the transaction, like an accepted one.
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	_, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 50)
 
 	expect(t, c, scanner, "DATA", "354 ")
@@ -141,7 +137,7 @@ func TestServerLimit_Data_RejectedEndOfDataEndsTransaction(t *testing.T) {
 
 func TestServerLimit_Data_RejectedCommandKeepsTransaction(t *testing.T) {
 	// A DATA command rejected before 354 carried no message, the transaction stays open.
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	_, c, scanner := limitTestServer(t, &backend{dataErr: rejected}, 50)
 
 	expect(t, c, scanner, "DATA", "554 5.6.0 ")
@@ -150,7 +146,7 @@ func TestServerLimit_Data_RejectedCommandKeepsTransaction(t *testing.T) {
 }
 
 func TestServerLimit_Bdat_BackendRejectsWithoutReading(t *testing.T) {
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	be, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 50)
 
 	payload := strings.Repeat("x", 60) + "\r\nNOOP\r\n"
@@ -160,7 +156,7 @@ func TestServerLimit_Bdat_BackendRejectsWithoutReading(t *testing.T) {
 }
 
 func TestServerLimit_Bdat_BackendRejectsWithinLimit(t *testing.T) {
-	rejected := deltasmtp.NewStatusS(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
+	rejected := deltasmtp.NewStatus(554, deltasmtp.EnhancedCode{5, 6, 0}, "rejected").Err()
 	_, c, scanner := limitTestServer(t, &backend{rejectAfterOpen: rejected}, 50)
 
 	_, _ = io.WriteString(c, "BDAT 6 LAST\r\nNOOP\r\n")
@@ -311,11 +307,7 @@ func TestServerLimit_Connections(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, s, c, scanner := testServerGreeted(t, nil, tt.opts...)
-			t.Cleanup(func() {
-				_ = c.Close()
-				_ = s.Close()
-			})
+			_, _, c, scanner := testServerGreeted(t, nil, tt.opts...)
 			addr := c.RemoteAddr().String()
 
 			// The first connection is already open.
@@ -381,11 +373,7 @@ func TestServerLimit_LimitsAdvertised(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, s, c, _, caps := testServerEhlo(t, nil, tt.opts...)
-			t.Cleanup(func() {
-				_ = c.Close()
-				_ = s.Close()
-			})
+			_, _, _, _, caps := testServerEhlo(t, nil, tt.opts...)
 			require.Equal(t, tt.want, limitsCap(caps))
 		})
 	}
@@ -394,11 +382,7 @@ func TestServerLimit_LimitsAdvertised(t *testing.T) {
 // RFC 9422 MAILMAX: every MAIL command counts, also rejected ones and across RSET.
 func TestServerLimit_MaxTransactions(t *testing.T) {
 	be := &backend{closeErrors: make(chan error, 1)}
-	_, s, c, scanner := testServerAuthenticated(t, be, server.WithMaxTransactions(3))
-	t.Cleanup(func() {
-		_ = c.Close()
-		_ = s.Close()
-	})
+	_, _, c, scanner := testServerAuthenticated(t, be, server.WithMaxTransactions(3))
 
 	expect(t, c, scanner, "MAIL FROM:invalid", "501 ")
 
@@ -416,6 +400,59 @@ func TestServerLimit_MaxTransactions(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("session was not closed")
 	}
+}
+
+func TestServerLimit_MaxErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []server.Option
+		max  int
+	}{
+		{name: "default", max: 20},
+		{name: "set", opts: []server.Option{server.WithMaxErrors(3)}, max: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			be := &backend{closeErrors: make(chan error, 1)}
+			_, _, c, scanner := testServerAuthenticated(t, be, tt.opts...)
+
+			// an accepted recipient resets the count
+			expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+			for range tt.max - 1 {
+				expect(t, c, scanner, "RCPT TO:<>", "501 ")
+			}
+			expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+			for range tt.max - 1 {
+				expect(t, c, scanner, "RCPT TO:<>", "501 ")
+			}
+			// as does an accepted message
+			expect(t, c, scanner, "DATA", "354 ")
+			expect(t, c, scanner, "Hey\r\n.", "250 ")
+
+			for range tt.max - 1 {
+				expect(t, c, scanner, "MAIL FROM:invalid", "501 ")
+			}
+			expect(t, c, scanner, "MAIL FROM:invalid", "501 ")
+			require.True(t, scan(t, c, scanner))
+			require.Equal(t, "421 4.7.0 Too many errors in this session", scanner.Text())
+			require.False(t, scan(t, c, scanner), "expected connection to be closed, got %q", scanner.Text())
+
+			select {
+			case err := <-be.closeErrors:
+				require.ErrorContains(t, err, "maximum errors exceeded")
+			case <-time.After(5 * time.Second):
+				t.Fatal("session was not closed")
+			}
+		})
+	}
+}
+
+func TestServerLimit_MaxErrorsDisabled(t *testing.T) {
+	_, _, c, scanner := testServerAuthenticated(t, &backend{}, server.WithMaxErrors(0))
+	for range 50 {
+		expect(t, c, scanner, "MAIL FROM:invalid", "501 ")
+	}
+	requireSessionUsable(t, c, scanner)
 }
 
 // RFC 9422 RCPTMAX doesn't require counting rejected RCPT commands, a client
@@ -444,11 +481,7 @@ func TestServerLimit_MaxRecipients(t *testing.T) {
 func limitTestServerRcpt(t *testing.T, opts ...server.Option) (*backend, net.Conn, *bufio.Scanner) {
 	t.Helper()
 
-	be, s, c, scanner := testServerAuthenticated(t, nil, opts...)
-	t.Cleanup(func() {
-		_ = c.Close()
-		_ = s.Close()
-	})
+	be, _, c, scanner := testServerAuthenticated(t, nil, opts...)
 
 	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
 	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
@@ -466,22 +499,18 @@ func TestServerLimit_BdatDiscard(t *testing.T) {
 		reply    string
 	}{
 		{name: "before MAIL", chunking: true, reply: "503 5.5.1 "},
-		{name: "no recipients", chunking: true, mail: true, reply: "502 5.5.1 "},
-		{name: "CHUNKING disabled", reply: "504 5.5.4 "},
+		{name: "no recipients", chunking: true, mail: true, reply: "554 5.5.1 "},
+		{name: "CHUNKING disabled", reply: "502 5.5.1 "},
 	}
 
 	for _, p := range paths {
 		for _, size := range []int{50, 51} {
 			t.Run(p.name+"/"+strconv.Itoa(size), func(t *testing.T) {
 				be := &backend{closeErrors: make(chan error, 1)}
-				be, s, c, scanner := testServerAuthenticated(t, be,
+				be, _, c, scanner := testServerAuthenticated(t, be,
 					server.WithMaxMessageBytes(50),
 					server.WithEnableCHUNKING(p.chunking),
 				)
-				t.Cleanup(func() {
-					_ = c.Close()
-					_ = s.Close()
-				})
 
 				if p.mail {
 					expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")

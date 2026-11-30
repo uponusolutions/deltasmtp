@@ -48,8 +48,7 @@ func resetBackend(s *resetSession) server.Option {
 // A nil context returned by Reset must not replace the context of the session.
 func TestResetNilContextKeepsContext(t *testing.T) {
 	s := &resetSession{mailCtx: make(chan context.Context, 2), closeCtx: make(chan context.Context, 1)}
-	_, srv, c, scanner, _ := testServerEhlo(t, nil, resetBackend(s))
-	defer func() { _ = srv.Close() }()
+	_, _, c, scanner, _ := testServerEhlo(t, nil, resetBackend(s))
 
 	expect(t, c, scanner, "RSET", "250")
 	expect(t, c, scanner, "MAIL FROM:<a@example.org>", "250")
@@ -66,10 +65,24 @@ func TestResetErrorKeepsContext(t *testing.T) {
 		mailCtx:  make(chan context.Context, 1),
 		closeCtx: make(chan context.Context, 1),
 	}
-	_, srv, c, scanner, _ := testServerEhlo(t, nil, resetBackend(s))
-	defer func() { _ = srv.Close() }()
+	_, _, c, scanner, _ := testServerEhlo(t, nil, resetBackend(s))
 
 	_, _ = io.WriteString(c, "RSET\r\n")
 	_ = scanner.Scan()
 	require.NotNil(t, <-s.closeCtx)
+}
+
+// A rejection from Reset is sent as reply and the session goes on, still with
+// its context.
+func TestResetRejectionKeepsContext(t *testing.T) {
+	s := &resetSession{
+		resetErr: deltasmtp.NewStatus(451, deltasmtp.EnhancedCode{4, 3, 0}, "try again").Err(),
+		mailCtx:  make(chan context.Context, 1),
+		closeCtx: make(chan context.Context, 1),
+	}
+	_, _, c, scanner, _ := testServerEhlo(t, nil, resetBackend(s))
+
+	expect(t, c, scanner, "RSET", "451 4.3.0 try again")
+	expect(t, c, scanner, "MAIL FROM:<a@example.org>", "250")
+	require.NotNil(t, <-s.mailCtx)
 }

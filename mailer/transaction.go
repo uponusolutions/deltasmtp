@@ -6,7 +6,6 @@ import (
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
-	"github.com/uponusolutions/deltasmtp/resolve"
 )
 
 // transaction sends a mail to the first of rcpts: MAIL, RCPT and DATA, pipelined if possible.
@@ -14,7 +13,7 @@ type transaction struct {
 	c        *Mailer
 	rcpts    []string // cut to the recipients sent, once prepared
 	accepted []string
-	failures []resolve.Failure
+	failures deltasmtp.Failures
 	deferred []int // indexes of rcpts rejected for too many recipients, sent in the next transaction
 
 	// Pending responses with pipelining: MAIL and the RCPTs from rcpts[next] on.
@@ -26,7 +25,7 @@ type transaction struct {
 // recipient was rejected, the connection may be closed then (e.g. Postfix's error limit),
 // the next transaction connects again. On an error the transaction is ended or the
 // connection closed, errRenew asks to send it on a new connection.
-func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
+func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
 	msg content,
 ) (*deltasmtp.Status, error) {
 	c := t.c
@@ -45,7 +44,7 @@ func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []
 		return nil, nil
 	}
 
-	if err = msg.writeTo(w.Writer()); err != nil {
+	if err = msg.writeTo(w); err != nil {
 		// Partly sent, the connection can't be reused. A rejected BDAT chunk would leave it
 		// in sync, but can't be told apart from a *deltasmtp.StatusError returned by a reader.
 		return nil, errors.Join(err, c.client.Close())
@@ -63,7 +62,7 @@ func (t *transaction) send(from string, opts client.MailOptions, rcptsOptions []
 // A recipient rejected for too many recipients (e.g. Postfix without RCPTMAX) stops
 // further RCPTs, is deferred and the accepted ones are learned as limit.
 // The transaction may be left open, the caller has to end it.
-func (t *transaction) prepare(from string, mailOptions *client.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
+func (t *transaction) prepare(from string, mailOptions *deltasmtp.MailOptions, rcptsOptions []*deltasmtp.RcptOptions,
 	size int,
 ) (*client.ContentCloser, error) {
 	c := t.c
@@ -123,13 +122,13 @@ func (t *transaction) prepare(from string, mailOptions *client.MailOptions, rcpt
 		}
 		w, err = c.client.Content(size)
 	}
-	if err == nil && w == nil { // pipelined, an error clears the DATA response
+	if errors.Is(err, client.ErrContentPending) { // pipelined, an error clears the DATA response
 		if err = t.flush(len(t.rcpts)); err == nil {
 			w, err = t.contentResponse(size)
 		}
 	}
 	if err == nil && len(t.deferred) > 0 {
-		c.cfg.maxRecipients = len(t.accepted)
+		c.learnedRcpts = len(t.accepted)
 	}
 	return w, err
 }
@@ -172,7 +171,7 @@ func (t *transaction) rcptResult(i int, err error) error {
 	case len(t.accepted) > 0 && tooManyRcpts(err): // the next transaction makes progress
 		t.deferred = append(t.deferred, i)
 	default:
-		t.failures = append(t.failures, resolve.Failure{Rcpts: []string{t.rcpts[i]}, Error: err})
+		t.failures = append(t.failures, deltasmtp.Failure{Rcpts: []string{t.rcpts[i]}, Error: err})
 	}
 	return nil
 }
@@ -201,13 +200,13 @@ func tooManyRcpts(err error) bool {
 		return false
 	}
 	x53 := st.EnhancedCode[1] == 5 && st.EnhancedCode[2] == 3
-	return st.Code == 452 && (x53 || st.EnhancedCode == deltasmtp.NoEnhancedCode) || st.Code == 552 && x53
+	return st.Code == 452 && (x53 || st.EnhancedCode == (deltasmtp.EnhancedCode{})) || st.Code == 552 && x53
 }
 
 // clearResponses reads the pending responses after err, if still connected.
 func (c *Mailer) clearResponses(err error) error {
 	if c.client.Connected() {
-		if errClear := c.client.ClearResponses(0); errClear != nil {
+		if errClear := c.client.ClearResponses(); errClear != nil {
 			return errors.Join(err, errClear)
 		}
 	}
@@ -237,8 +236,8 @@ func (c *Mailer) resetOrClose() error {
 // isRejection reports whether err rejects a command and leaves the connection in sync:
 // a server reply other than 421 or a refusal of the client.
 func isRejection(err error) bool {
-	if st, ok := errors.AsType[*deltasmtp.StatusError](err); ok {
-		return st.Code != 421
+	if code := deltasmtp.StatusCode(err); code != 0 { // a reply
+		return code != 421
 	}
 	return errors.Is(err, client.ErrRefused)
 }

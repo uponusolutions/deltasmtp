@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
-	"github.com/uponusolutions/deltasmtp/resolve"
 	"github.com/uponusolutions/deltasmtp/tester"
 )
 
@@ -143,12 +143,12 @@ func newPostfixServer(t *testing.T, pipelining bool, cfg postfix) (*tester.FakeS
 	return srv, []Option{
 		WithServerAddresses(srv.Listen(t)),
 		WithSecurity(SecurityPlain),
-		WithBasic(client.WithPipelining(pipelining)),
+		WithBasic(client.WithEnablePIPELINING(pipelining)),
 	}
 }
 
 // failed returns the recipients of failures by the first line of their error.
-func failed(failures []resolve.Failure) map[string][]string {
+func failed(failures deltasmtp.Failures) map[string][]string {
 	out := map[string][]string{}
 	for _, f := range failures {
 		code, _, _ := strings.Cut(f.Error.Error(), " ")
