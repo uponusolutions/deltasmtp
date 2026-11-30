@@ -356,3 +356,85 @@ func TestServerBdatAfterLast(t *testing.T) {
 	requirePrefix(t, readReply(t, c, scanner), "503 5.5.1 ")
 	expect(t, c, scanner, "NOOP", "250 2.0.0")
 }
+
+// A backend may accept without reading the message. What the client sends
+// instead of the next chunk, read while the rest is discarded, still ends the
+// transfer: the message isn't accepted.
+func TestServerBdatUnreadThenAbort(t *testing.T) {
+	for _, tc := range []struct {
+		name, cmd, reply string
+	}{
+		{name: "Reset", cmd: "RSET", reply: "250 2.0.0 Session reset"},
+		{name: "Quit", cmd: "QUIT", reply: "221 "},
+		{name: "Unexpected", cmd: "NOOP", reply: "503 5.5.1 "},
+		{name: "MalformedBdat", cmd: "BDAT 0 FIRST", reply: "501 5.5.4 "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, c, scanner := testServerAuthenticated(t, &backend{acceptUnread: true}, server.WithEnableCHUNKING(true))
+
+			expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+			expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+			_, _ = io.WriteString(c, "BDAT 4\r\nabcd")
+			requirePrefix(t, readReply(t, c, scanner), "250 2.0.0 Continue")
+			expect(t, c, scanner, tc.cmd, tc.reply)
+		})
+	}
+}
+
+// The chunk of a rejected BDAT command is skipped, it isn't read as commands.
+func TestServerBdatRejectedSkipsChunk(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		envelope   bool
+		opts       []server.Option
+	}{
+		{name: "TooManyArgs", line: "BDAT 6 LAST X", envelope: true},
+		{name: "UnknownArg", line: "BDAT 6 FIRST", envelope: true},
+		{name: "NoRecipients", line: "BDAT 6 LAST"},
+		{name: "ChunkingDisabled", line: "BDAT 6 LAST X", opts: []server.Option{server.WithEnableCHUNKING(false)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := append([]server.Option{server.WithEnableCHUNKING(true)}, tc.opts...)
+			_, _, c, scanner := testServerAuthenticated(t, nil, opts...)
+
+			if tc.envelope {
+				expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+				expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+			}
+			_, _ = io.WriteString(c, tc.line+"\r\nRSET\r\n")
+			reply := readReply(t, c, scanner)
+			require.Regexp(t, `^5\d\d `, reply)
+			// The next reply is the one to NOOP, not to the RSET of the chunk.
+			expect(t, c, scanner, "NOOP", "250 2.0.0 I have successfully done nothing")
+		})
+	}
+}
+
+// A chunk that can't be skipped closes the connection after the reply: its
+// size can't be parsed (the connection is out of sync), or it is larger than
+// the maximum message size (a size over 32 bits is valid, RFC 3030 sets no
+// maximum). At the first chunk and between chunks.
+func TestServerBdatCloses(t *testing.T) {
+	for _, tc := range []struct {
+		name, line, reply string
+		chunk             bool // a chunk was sent before
+	}{
+		{name: "MalformedSize", line: "BDAT 6x LAST", reply: "501 5.5.4 Malformed size argument"},
+		{name: "MalformedSizeNextChunk", line: "BDAT x", reply: "501 5.5.4 Malformed size argument", chunk: true},
+		{name: "HugeChunk", line: "BDAT 5000000000 LAST", reply: "552 "},
+		{name: "HugeChunkNextChunk", line: "BDAT 5000000000 LAST", reply: "552 ", chunk: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true))
+
+			expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+			expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+			if tc.chunk {
+				_, _ = io.WriteString(c, "BDAT 3\r\nabc")
+				requirePrefix(t, readReply(t, c, scanner), "250 ")
+			}
+			expect(t, c, scanner, tc.line, tc.reply)
+			require.False(t, scanner.Scan(), "the connection is closed")
+		})
+	}
+}

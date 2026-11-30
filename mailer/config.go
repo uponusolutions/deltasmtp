@@ -152,7 +152,8 @@ func WithSASLClient(cl sasl.Client) Option {
 
 // WithSecurity sets how the connection is secured.
 // Defaults to SecurityStartTLS: STARTTLS is required and the server
-// certificate is verified, otherwise connecting fails.
+// certificate is verified, otherwise connecting fails. Another value than the
+// Security constants fails connecting with ErrUnknownSecurity.
 func WithSecurity(security Security) Option {
 	return func(c *Config) {
 		c.extra.security = security

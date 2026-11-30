@@ -121,37 +121,36 @@ func (c *Conn) discardBdat(size int64) error {
 	return nil
 }
 
-func (c *Conn) handleBdatDiscard(arg string) error {
-	size, _, err := smtpreader.BdatArg(arg)
-	if err != nil {
-		return err
-	}
-	c.setDataDeadline()
-	if err = c.discardBdat(size); err != nil {
-		return err
-	}
-	if !c.server.enableCHUNKING {
-		return deltasmtp.ErrCHUNKINGNotImplemented
-	}
-	return deltasmtp.ErrBadSequence
-}
-
+// handleBdat receives a message with BDAT (RFC 3030), or rejects the command
+// after discarding its chunk: the chunk is on the wire even if the command is
+// malformed or out of sequence, read as commands it would put the connection
+// out of sync. A size that can't be parsed (smtpreader.OutOfSyncError) ends
+// the session.
 func (c *Conn) handleBdat(arg string) error {
 	size, last, err := smtpreader.BdatArg(arg)
-	if err != nil {
-		return err
-	}
-
-	// The whole transfer, all chunks until LAST, has to finish within the data timeout.
-	// The BDAT lines between chunks are read without renewing the deadline.
-	c.setDataDeadline()
-
-	// at least a single recipient needs to be set
-	if len(c.tx.Rcpts) == 0 {
-		if err = c.discardBdat(size); err != nil {
+	switch {
+	case err != nil:
+		if _, outOfSync := err.(smtpreader.OutOfSyncError); outOfSync { //nolint:errorlint // returned unwrapped
 			return err
 		}
-		return deltasmtp.ErrNoRecipients
+	case !c.server.enableCHUNKING:
+		err = deltasmtp.ErrCHUNKINGNotImplemented
+	case c.state != stateMail:
+		err = deltasmtp.ErrBadSequence
+	case len(c.tx.Rcpts) == 0: // at least a single recipient needs to be set
+		err = deltasmtp.ErrNoRecipients
+	default:
+	}
+
+	// The whole transfer, all chunks until LAST (or the discarded chunk), has to
+	// finish within the data timeout. The BDAT lines between chunks are read
+	// without renewing the deadline.
+	c.setDataDeadline()
+	if err != nil {
+		if discardErr := c.discardBdat(size); discardErr != nil {
+			return discardErr
+		}
+		return err
 	}
 
 	c.bindMessageFuncs()
@@ -170,17 +169,9 @@ func (c *Conn) finishBdat(queueid string, err error) error {
 	// The error of the reader is sticky, a backend can't hide it: a message the
 	// reader failed on isn't accepted, and RSET or QUIT read instead of the next
 	// chunk is handled even if the backend returned another error.
-	readerErr := c.data.bdat.Err()
-	if err == nil {
-		err = readerErr
-	}
-	reset := errors.Is(err, deltasmtp.ErrBDATReset) || errors.Is(readerErr, deltasmtp.ErrBDATReset)
-	quit := errors.Is(err, deltasmtp.ErrBDATQuit) || errors.Is(readerErr, deltasmtp.ErrBDATQuit)
-	smtpErr, isRejection := rejection(err)
-
 	if err != nil {
 		// an error which isn't a rejection will always terminate the connection
-		if !isRejection && !reset && !quit {
+		if _, isRejection := rejection(err); !isRejection && !isBdatEnd(err) && !isBdatEnd(c.data.bdat.Err()) {
 			return err
 		}
 		// read anything left to continue after this failure
@@ -195,15 +186,27 @@ func (c *Conn) finishBdat(queueid string, err error) error {
 	}
 
 	// Make sure all the data has been consumed, regardless of what the backend
-	// returned. The reader's errors are sticky, so this also detects one the
-	// backend swallowed.
+	// returned.
 	if err := discardRest(&c.data.bdat); err != nil {
 		return err
 	}
 
-	if quit { // the session ends, Session.Close follows
-		return errQuit
+	// Read after discarding: a backend that returned without reading the whole
+	// message didn't see what came instead of the next chunk, e.g. RSET, QUIT or a
+	// malformed BDAT line. The message isn't accepted then.
+	if readerErr := c.data.bdat.Err(); err == nil || isBdatEnd(readerErr) {
+		err = readerErr
 	}
+	smtpErr, isRejection := rejection(err)
+	reset := errors.Is(err, deltasmtp.ErrBDATReset)
+	switch {
+	case errors.Is(err, deltasmtp.ErrBDATQuit): // the session ends, Session.Close follows
+		return errQuit
+	case err != nil && !isRejection && !reset:
+		return err
+	default:
+	}
+
 	// Like RSET and DATA: reset first, a failing Session.Reset is the only reply.
 	if resetErr := c.reset(); resetErr != nil {
 		return resetErr
@@ -218,6 +221,11 @@ func (c *Conn) finishBdat(queueid string, err error) error {
 	default:
 		return c.reply(c.accepted(queueid))
 	}
+}
+
+// isBdatEnd reports whether err is the client ending a BDAT transfer with RSET or QUIT.
+func isBdatEnd(err error) bool {
+	return errors.Is(err, deltasmtp.ErrBDATReset) || errors.Is(err, deltasmtp.ErrBDATQuit)
 }
 
 // bindMessageFuncs binds the funcs of c.data on the first message, they serve

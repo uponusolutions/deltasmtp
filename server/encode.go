@@ -46,9 +46,20 @@ func decodeSASLResponse(s string) ([]byte, error) {
 }
 
 // decodeXtext decodes the xtext form of RFC 3461 section 4: every hexchar
-// "+" 2(HEXDIG upper case) is an octet, e.g. "+C3+A4" is "ä".
+// "+" 2(HEXDIG upper case) is an octet, e.g. "+C3+A4" is "ä". Any other
+// character has to be an xchar, a printable ASCII character but "+" and "=".
 func decodeXtext(val string) (string, error) {
-	if !strings.Contains(val, "+") {
+	hexchars := false
+	for i := range len(val) {
+		switch ch := val[i]; {
+		case ch == '+':
+			hexchars = true
+		case ch < '!' || ch > '~' || ch == '=':
+			return "", errors.New("illegal xchar in " + strconv.Quote(val))
+		default: // an xchar
+		}
+	}
+	if !hexchars {
 		return val, nil
 	}
 

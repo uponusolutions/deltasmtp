@@ -104,7 +104,9 @@ func TestServer_Chunking_ReaderErrorSwallowed(t *testing.T) {
 	_, _ = io.WriteString(c, "BDAT 3\r\nabc")
 	requirePrefix(t, readReply(t, c, scanner), "250 ")
 
-	expect(t, c, scanner, "BDAT x", "501 5.5.4 ")
+	// The chunk of the malformed BDAT line is skipped, the session goes on.
+	_, _ = io.WriteString(c, "BDAT 4 FIRST\r\nNOOP")
+	requirePrefix(t, readReply(t, c, scanner), "501 5.5.4 ")
 	expect(t, c, scanner, "NOOP", "250 ")
 }
 

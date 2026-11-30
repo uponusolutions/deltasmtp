@@ -173,7 +173,9 @@ func (r Resolver) Lookup(ctx context.Context, domain string) ([][]string, error)
 		return r.implicitMX(ctx, domain)
 	}
 	// net.Resolver sorts by preference (randomized within one), a DNS of WithDNS
-	// may not: the stable sort keeps the order within a preference.
+	// may not: the stable sort keeps the order within a preference. Sorted in a
+	// copy, a DNS may share the slice it returned (e.g. a cache), concurrently.
+	mxs = slices.Clone(mxs)
 	slices.SortStableFunc(mxs, func(a, b *net.MX) int { return cmp.Compare(a.Pref, b.Pref) })
 
 	res := [][]string{}

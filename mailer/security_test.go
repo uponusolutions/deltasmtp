@@ -80,3 +80,18 @@ func TestSecurity_NoSTARTTLSTemporary(t *testing.T) {
 	assert.True(t, res.Failures[0].Temporary())
 	assert.False(t, f.Received("MAIL"))
 }
+
+// A Security value that isn't one of the constants doesn't fall back to a plain
+// connection: nothing is dialed.
+func TestUnknownSecurity(t *testing.T) {
+	f := &tester.FakeServer{}
+	addr := f.Listen(t)
+	m := New(WithServerAddresses(addr), WithSecurity(Security(7)))
+	t.Cleanup(func() { _ = m.Terminate() })
+
+	res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, "Subject: x\r\n\r\nx\r\n")
+	require.ErrorIs(t, err, ErrUnknownSecurity)
+	require.Len(t, res.Failures, 1)
+	require.True(t, res.Failures[0].Permanent())
+	require.Empty(t, f.Commands(), "nothing was sent")
+}

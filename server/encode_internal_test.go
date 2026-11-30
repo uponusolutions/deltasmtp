@@ -19,7 +19,7 @@ func TestDecodeXtext(t *testing.T) {
 		require.Equal(t, tc.want, got, tc.in)
 	}
 
-	for _, in := range []string{"+", "+A", "a+4", "+4g", "+3d", "+GG"} {
+	for _, in := range []string{"+", "+A", "a+4", "+4g", "+3d", "+GG", "a=b", "a\x01b", "ä", "a\x7fb", "+2B\x00"} {
 		_, err := decodeXtext(in)
 		require.Error(t, err, in)
 	}

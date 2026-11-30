@@ -17,18 +17,27 @@ import (
 	"github.com/uponusolutions/deltasmtp/internal/smtpwriter"
 )
 
-// errMessageTooLarge is returned by the DATA and BDAT handlers if the message
-// exceeded the maximum message size. The payload remaining on the wire was not
-// consumed, so the connection is out of sync and must be closed.
-var errMessageTooLarge = errors.New("smtp: maximum message size exceeded")
+// closeError ends the session after the client exceeded a limit: reply is
+// sent, then the connection is closed.
+type closeError struct {
+	msg   string
+	reply *deltasmtp.StatusError
+}
 
-// errTooManyTransactions is returned by the MAIL handler if the client exceeded
-// the transactions per session, it can only continue in a new session.
-var errTooManyTransactions = errors.New("smtp: maximum transactions exceeded")
+func (e *closeError) Error() string { return e.msg }
 
-// errTooManyErrors is returned by run if the client exceeded the rejected
-// commands per session.
-var errTooManyErrors = errors.New("smtp: maximum errors exceeded")
+var (
+	// errMessageTooLarge is returned by the DATA and BDAT handlers if the message
+	// exceeded the maximum message size. The payload remaining on the wire was not
+	// consumed, so the connection is out of sync and must be closed.
+	errMessageTooLarge = &closeError{"smtp: maximum message size exceeded", deltasmtp.ErrDataTooLarge}
+	// errTooManyTransactions is returned by the MAIL handler if the client exceeded
+	// the transactions per session, it can only continue in a new session.
+	errTooManyTransactions = &closeError{"smtp: maximum transactions exceeded", deltasmtp.ErrTooManyTransactions}
+	// errTooManyErrors is returned by run if the client exceeded the rejected
+	// commands per session.
+	errTooManyErrors = &closeError{"smtp: maximum errors exceeded", deltasmtp.ErrTooManyErrors}
+)
 
 // errQuit is returned by a handler if the client sent QUIT, the session ends
 // with the 221 reply.
@@ -76,6 +85,7 @@ type Conn struct {
 
 	transactions int  // MAIL commands in this session (RFC 9422 MAILMAX)
 	errors       int  // rejected commands since the last accepted recipient or message
+	authErrors   int  // rejected AUTH commands in this session, never reset (see WithMaxErrors)
 	bdatRejected bool // the last command was a rejected BDAT, see reject
 
 	data     messageReader // reads the message of DATA or BDAT
@@ -144,7 +154,10 @@ func (c *Conn) reject(cmd string, err error, afterRejectedBdat bool) error {
 		return nil
 	}
 	c.errors++
-	if c.server.maxErrors > 0 && c.errors >= c.server.maxErrors {
+	if cmd == "AUTH" {
+		c.authErrors++
+	}
+	if c.server.maxErrors > 0 && (c.errors >= c.server.maxErrors || c.authErrors >= c.server.maxErrors) {
 		return errTooManyErrors
 	}
 	return nil
@@ -265,14 +278,13 @@ func (c *Conn) handle(cmd string, arg string) error {
 		case "RSET":
 			return c.handleRSET()
 		case "BDAT":
-			if !c.server.enableCHUNKING {
-				return c.handleBdatDiscard(arg)
-			}
 			return c.handleBdat(arg)
 		case "DATA":
 			return c.handleData(arg)
 		case "STARTTLS":
-			return c.handleStartTLS()
+			// Not during a transaction (like Postfix): its envelope was negotiated
+			// in plain text, the client has to end it with RSET first.
+			return deltasmtp.ErrBadSequence
 		default:
 			return commandUnknown(cmd)
 		}
@@ -292,7 +304,7 @@ func (c *Conn) handleBeforeMail(cmd string, arg string, unknown *deltasmtp.Statu
 		return c.handleStartTLS()
 	// RFC 5321, always consume bdat data if capabilities were sent
 	case "BDAT":
-		return c.handleBdatDiscard(arg)
+		return c.handleBdat(arg)
 	}
 	if unknown == nil {
 		return commandUnknown(cmd)
@@ -316,8 +328,10 @@ func (c *Conn) Server() *Server {
 	return c.server
 }
 
-// close closes the connection and the session, err is the reason, nil for a regular end (e.g. QUIT).
-func (c *Conn) close(err error) {
+// close closes the connection and the session, err is the reason, nil for a
+// regular end (e.g. QUIT), logged at level. Failing to close the connection is
+// logged as error.
+func (c *Conn) close(err error, level slog.Level) {
 	c.logger().DebugContext(c.ctx, "connection is closing")
 
 	// flush any pending data from writer before closing connection, the
@@ -326,8 +340,9 @@ func (c *Conn) close(err error) {
 		_ = c.sender.Flush()
 	}
 
-	closeErr := c.conn.Close()
-	if closeErr != nil {
+	// Already closed e.g. by Server.Close or after a failed write, not a failure.
+	if closeErr := c.conn.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+		level = slog.LevelError
 		if err == nil {
 			err = closeErr
 		} else {
@@ -336,7 +351,7 @@ func (c *Conn) close(err error) {
 	}
 
 	if err != nil {
-		c.logger().ErrorContext(c.ctx, "close error", slog.Any("err", err))
+		c.logger().Log(c.ctx, level, "connection closed", slog.Any("err", err))
 	}
 
 	// Cleared first: if Close panics, the recover of handleConn calls close
@@ -394,59 +409,44 @@ func (c *Conn) handleRSET() error {
 	return c.reply(deltasmtp.Reset)
 }
 
-// handleError handles error and closes the connection afterwards.
+// handleError sends the last reply for err and closes the connection.
 func (c *Conn) handleError(err error) {
 	// e.g. after a timeout the deadline is over, the reply needs a new one
 	c.renewDeadline()
 
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
-		c.close(fmt.Errorf("connection closed unexpectedly: %w", err))
-		return
+	reply, level, reason := closeReply(err)
+	if reply != nil {
+		c.writeStatus(reply)
 	}
+	c.close(reason, level)
+}
 
+// closeReply returns the last reply before the connection is closed after err,
+// nil for none, and the reason the session ends (see Session.Close) with its
+// log level. The client's doing (it disconnected, timed out or exceeded a
+// limit) isn't an error of the server, it is logged at slog.LevelInfo.
+func closeReply(err error) (*deltasmtp.Status, slog.Level, error) {
+	if limit, ok := errors.AsType[*closeError](err); ok {
+		return limit.reply.Status(), slog.LevelInfo, err
+	}
+	if outOfSync, ok := errors.AsType[smtpreader.OutOfSyncError](err); ok {
+		return outOfSync.Status(), slog.LevelInfo, err
+	}
 	if neterr, ok := errors.AsType[net.Error](err); ok && neterr.Timeout() {
-		c.writeStatus(deltasmtp.ErrIdleTimeout.Status())
-		c.close(fmt.Errorf("idle timeout: %w", err))
-		return
+		return deltasmtp.ErrIdleTimeout.Status(), slog.LevelInfo, fmt.Errorf("idle timeout: %w", err)
 	}
-
-	if errors.Is(err, errClosing) {
-		c.close(nil)
-		return
+	switch {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
+		return nil, slog.LevelInfo, fmt.Errorf("connection closed unexpectedly: %w", err)
+	case errors.Is(err, errClosing):
+		return nil, slog.LevelInfo, nil
+	case errors.Is(err, errQuit):
+		return deltasmtp.Quit, slog.LevelInfo, nil
+	case errors.Is(err, deltasmtp.ErrTooLongLine):
+		return deltasmtp.ErrCommandLineTooLong.Status(), slog.LevelInfo, errors.New("line too long")
+	default:
+		return deltasmtp.ErrConnection.Status(), slog.LevelError, fmt.Errorf("unknown error: %w", err)
 	}
-
-	if errors.Is(err, errQuit) {
-		c.writeStatus(deltasmtp.Quit)
-		c.close(nil)
-		return
-	}
-
-	if errors.Is(err, errTooManyTransactions) {
-		c.writeStatus(deltasmtp.ErrTooManyTransactions.Status())
-		c.close(err)
-		return
-	}
-
-	if errors.Is(err, errTooManyErrors) {
-		c.writeStatus(deltasmtp.ErrTooManyErrors.Status())
-		c.close(err)
-		return
-	}
-
-	if errors.Is(err, errMessageTooLarge) {
-		c.writeStatus(deltasmtp.ErrDataTooLarge.Status())
-		c.close(err)
-		return
-	}
-
-	if errors.Is(err, deltasmtp.ErrTooLongLine) {
-		c.writeStatus(deltasmtp.ErrCommandLineTooLong.Status())
-		c.close(errors.New("line too long"))
-		return
-	}
-
-	c.writeStatus(deltasmtp.ErrConnection.Status())
-	c.close(fmt.Errorf("unknown error: %w", err))
 }
 
 func (c *Conn) logger() *slog.Logger {

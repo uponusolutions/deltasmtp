@@ -52,6 +52,16 @@ func (s *FakeSession) ReadMessage() error {
 	}
 }
 
+// Abort closes the connection with a TCP RST instead of a FIN, like a firewall
+// or load balancer dropping it: the next write of the client fails. A handler
+// calling it returns false.
+func (s *FakeSession) Abort() {
+	if tc, ok := s.conn.(*net.TCPConn); ok {
+		_ = tc.SetLinger(0) // close sends RST
+	}
+	_ = s.conn.Close()
+}
+
 // StartTLS upgrades the connection to TLS, the handshake runs on the next read.
 func (s *FakeSession) StartTLS(cfg *tls.Config) {
 	s.conn = tls.Server(s.conn, cfg)

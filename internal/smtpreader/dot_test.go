@@ -268,3 +268,12 @@ func TestDotReaderEmptyRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "\n.cd\r\n", string(rest))
 }
+
+// The size limit error is sticky like any other: Err reports it.
+func TestDotErrTooLarge(t *testing.T) {
+	var r smtpreader.Dot
+	r.Reset(bufio.NewReader(strings.NewReader("toolong\r\n.\r\n")), 3)
+	_, err := io.ReadAll(&r)
+	require.ErrorIs(t, err, deltasmtp.ErrDataTooLarge)
+	require.ErrorIs(t, r.Err(), deltasmtp.ErrDataTooLarge)
+}

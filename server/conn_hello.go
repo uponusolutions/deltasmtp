@@ -16,7 +16,9 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 	}
 
 	// Set before Session.Reset below, so it can read them with Conn.ESMTP and
-	// Conn.Hostname.
+	// Conn.Hostname. Restored if it fails: the greeting is rejected, the client
+	// keeps what it negotiated before (e.g. the AUTH mechanisms of its EHLO).
+	prevESMTP, prevHelo := c.client.esmtp, c.client.helo
 	c.client.esmtp = esmtp
 	c.client.helo = domain
 
@@ -26,6 +28,7 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 	if c.state != stateInit && c.state != stateEnforceSecureConnection && c.state != stateEnforceAuthentication {
 		err := c.reset()
 		if err != nil {
+			c.client.esmtp, c.client.helo = prevESMTP, prevHelo
 			return err
 		}
 	}

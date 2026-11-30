@@ -26,6 +26,22 @@ func TestServerMailParams(t *testing.T) {
 		{name: "smtputf8", opts: []server.Option{smtputf8}, cmd: "MAIL FROM:<alice@wonderland.book> SMTPUTF8", want: "250 "},
 		{name: "smtputf8 disabled", cmd: "MAIL FROM:<alice@wonderland.book> SMTPUTF8", want: noSMTPUTF8},
 		{name: "vrfy smtputf8 disabled", cmd: "VRFY alice@wonderland.book SMTPUTF8", want: noSMTPUTF8},
+		{
+			name: "smtputf8 value", opts: []server.Option{smtputf8},
+			cmd: "MAIL FROM:<alice@wonderland.book> SMTPUTF8=x", want: "501 5.5.4 SMTPUTF8 takes no value",
+		},
+		{
+			name: "vrfy smtputf8 value", opts: []server.Option{smtputf8},
+			cmd: "VRFY alice@wonderland.book SMTPUTF8=x", want: "501 5.5.4 SMTPUTF8 takes no value",
+		},
+		{
+			name: "requiretls value", opts: []server.Option{server.WithEnableREQUIRETLS(true)},
+			cmd: "MAIL FROM:<alice@wonderland.book> REQUIRETLS=x", want: "501 5.5.4 REQUIRETLS takes no value",
+		},
+		{
+			name: "xoorg not xtext", opts: []server.Option{server.WithEnableXOORG(true)},
+			cmd: "MAIL FROM:<alice@wonderland.book> XOORG=a\x01b", want: "501 5.5.4 Malformed XOORG",
+		},
 		{name: "8bitmime", cmd: "MAIL FROM:<alice@wonderland.book> BODY=8bitMIME", want: "250 "},
 		{name: "unknown body", cmd: "MAIL FROM:<alice@wonderland.book> BODY=RABIIT", want: "501 5.5.4 "},
 		{name: "unknown param", cmd: "MAIL FROM:<alice@wonderland.book> RABIIT", want: "555 5.5.4 "},

@@ -90,15 +90,11 @@ func (c *Conn) mailParam(opts *deltasmtp.MailOptions, arg parse.Arg) error {
 		}
 		opts.XOORG = &value
 	case "SMTPUTF8":
-		if !c.server.enableSMTPUTF8 {
-			return deltasmtp.ErrSMTPUTF8NotImplemented
-		}
-		opts.SMTPUTF8 = true
+		return flagParam(&opts.SMTPUTF8, c.server.enableSMTPUTF8, arg.Value,
+			deltasmtp.ErrSMTPUTF8NotImplemented, deltasmtp.ErrMalformedSMTPUTF8)
 	case "REQUIRETLS":
-		if !c.server.enableREQUIRETLS {
-			return deltasmtp.ErrREQUIRETLSNotImplemented
-		}
-		opts.RequireTLS = true
+		return flagParam(&opts.RequireTLS, c.server.enableREQUIRETLS, arg.Value,
+			deltasmtp.ErrREQUIRETLSNotImplemented, deltasmtp.ErrMalformedREQUIRETLS)
 	case "BODY":
 		value := strings.ToUpper(arg.Value)
 		switch deltasmtp.BodyType(value) {
@@ -160,6 +156,20 @@ func (c *Conn) mailParam(opts *deltasmtp.MailOptions, arg parse.Arg) error {
 	default:
 		return deltasmtp.ErrUnknownMailArg
 	}
+	return nil
+}
+
+// flagParam sets flag for a parameter without a value, e.g. SMTPUTF8. It is
+// rejected with notImplemented if the extension isn't enabled, with malformed
+// if it has a value.
+func flagParam(flag *bool, enabled bool, value string, notImplemented, malformed *deltasmtp.StatusError) error {
+	if !enabled {
+		return notImplemented
+	}
+	if value != "" {
+		return malformed
+	}
+	*flag = true
 	return nil
 }
 
@@ -346,10 +356,11 @@ func (c *Conn) handleVrfy(arg string) error {
 		if arg.Key != "SMTPUTF8" {
 			return deltasmtp.ErrUnknownVrfyArg
 		}
-		if !c.server.enableSMTPUTF8 {
-			return deltasmtp.ErrSMTPUTF8NotImplemented
+		err := flagParam(&opts.SMTPUTF8, c.server.enableSMTPUTF8, arg.Value,
+			deltasmtp.ErrSMTPUTF8NotImplemented, deltasmtp.ErrMalformedSMTPUTF8)
+		if err != nil {
+			return err
 		}
-		opts.SMTPUTF8 = true
 	}
 	if !opts.SMTPUTF8 && !parse.IsASCII(vrfy) {
 		return deltasmtp.ErrUTF8ReplyRequired

@@ -67,6 +67,10 @@ var (
 	// WithServerAddresses). It is a configuration error, permanent (see
 	// deltasmtp.Failure.Permanent).
 	ErrNoServerAddress error = permanentError("smtp: no server address")
+	// ErrUnknownSecurity is returned if WithSecurity got a value that isn't one of
+	// the Security constants: nothing is sent rather than falling back to an
+	// unencrypted connection. It is a configuration error, permanent.
+	ErrUnknownSecurity error = permanentError("smtp: unknown security")
 	// ErrNoSTARTTLS is returned with SecurityStartTLS if the server doesn't offer
 	// STARTTLS. It is temporary like a failed TLS handshake: the server may offer
 	// it again later (Postfix also defers the mail if TLS is required).
@@ -82,6 +86,9 @@ func (e permanentError) Error() string { return string(e) }
 func (permanentError) Permanent() bool { return true }
 
 func (c *Mailer) connect(ctx context.Context) error {
+	if c.cfg.security < SecurityStartTLS || c.cfg.security > SecurityTLS {
+		return ErrUnknownSecurity
+	}
 	err := ErrNoServerAddress
 	for _, addrs := range c.cfg.serverAddresses {
 		for p := range addrs {

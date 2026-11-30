@@ -85,6 +85,12 @@ var (
 	ErrXOORGNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "XOORG is not implemented")
 	// ErrSMTPUTF8NotImplemented is returned if SMTPUTF8 is used but not enabled.
 	ErrSMTPUTF8NotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "SMTPUTF8 is not implemented")
+	// ErrMalformedSMTPUTF8 is returned if the SMTPUTF8 parameter of MAIL or VRFY
+	// has a value, it takes none (RFC 6531 section 3.4).
+	ErrMalformedSMTPUTF8 = newStatusError(501, EnhancedCode{5, 5, 4}, "SMTPUTF8 takes no value")
+	// ErrMalformedREQUIRETLS is returned if the REQUIRETLS parameter has a
+	// value, it takes none (RFC 8689 section 3).
+	ErrMalformedREQUIRETLS = newStatusError(501, EnhancedCode{5, 5, 4}, "REQUIRETLS takes no value")
 	// ErrREQUIRETLSNotImplemented is returned if REQUIRETLS is used but not enabled.
 	ErrREQUIRETLSNotImplemented = newStatusError(555, EnhancedCode{5, 5, 4}, "REQUIRETLS is not implemented")
 	// ErrBINARYMIMENotImplemented is returned if BODY=BINARYMIME is used but not enabled.

@@ -58,3 +58,29 @@ func TestValidatePath(t *testing.T) {
 		require.ErrorIs(t, validatePath(long), ErrRefused, long)
 	}
 }
+
+// A path can't end early in the command line, e.g. to add a parameter.
+func TestValidatePathChars(t *testing.T) {
+	for _, ok := range []string{
+		"bob@example.org",
+		`"bob smith"@example.org`,
+		`"a\"b>c"@example.org`, // quoted-pair and '>' in a quoted local-part
+		"jörg@example.org",     // UTF-8, left to the server (SMTPUTF8)
+		"bob@[192.0.2.1]",
+	} {
+		require.NoError(t, validatePath(ok), ok)
+	}
+	for _, bad := range []string{
+		"a@b> NOTIFY=NEVER",
+		"x> RET=FULL",
+		"<bob@example.org>",
+		"bob smith@example.org",
+		"bob\t@example.org",
+		"bob\x00@example.org",
+		`"bob@example.org`,          // unterminated quote
+		`"bo` + "\x01" + `b"@x.org`, // control character in a quoted local-part
+		`"bob"@x.org> SIZE=1`,
+	} {
+		require.ErrorIs(t, validatePath(bad), ErrRefused, bad)
+	}
+}

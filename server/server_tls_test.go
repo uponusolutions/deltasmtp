@@ -193,3 +193,14 @@ func TestServerImplicitTLSSlowNewSessionGreets(t *testing.T) {
 	require.True(t, scanner.Scan(), "no greeting")
 	requirePrefix(t, scanner.Text(), "220 ")
 }
+
+// STARTTLS isn't accepted during a transaction, its envelope was negotiated
+// in plain text. After RSET it is.
+func TestServerStartTLSDuringTransaction(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil, server.WithTLSConfig(tlsConfig(t)))
+
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "STARTTLS", "503 5.5.1 ")
+	expect(t, c, scanner, "RSET", "250 ")
+	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+}

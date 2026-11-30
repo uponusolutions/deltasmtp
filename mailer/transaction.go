@@ -17,6 +17,7 @@ type transaction struct {
 	deferred []int // indexes of rcpts rejected for too many recipients, sent in the next transaction
 
 	// Pending responses with pipelining: MAIL and the RCPTs from rcpts[next] on.
+	// While the reply to MAIL is pending, no recipient has a result yet.
 	mail bool
 	next int
 }
@@ -40,6 +41,12 @@ func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions
 
 	// From here on every failure has to end the transaction.
 	w, err := t.prepare(from, &opts, rcptsOptions, size)
+	if err != nil && t.mail {
+		// The reply to the pipelined MAIL isn't read yet: the commands couldn't be
+		// sent (e.g. a reset connection fails the first write at DATA). Like a
+		// failing MAIL, a reused connection is renewed.
+		err = c.mailError(err)
+	}
 	switch {
 	case err != nil:
 		return nil, c.abort(err) // keeps errRenew, the connection is closed already
@@ -78,7 +85,7 @@ func (t *transaction) prepare(from string, mailOptions *deltasmtp.MailOptions, r
 	if err := c.mail(from, mailOptions, false); err != nil {
 		return nil, err
 	}
-	t.mail = true
+	t.mail = pipelining // without pipelining the reply was read
 
 	for i, addr := range t.rcpts {
 		// RCPTMAX counts accepted recipients, rejected pending ones make room for more.

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -157,4 +158,18 @@ func TestServerAuthTooManyArgs(t *testing.T) {
 	_, _, c, scanner, _ := testServerEhlo(t, nil)
 	expect(t, c, scanner, authPlain+" extra", "501 5.5.4 ")
 	expect(t, c, scanner, authPlain, "235 ")
+}
+
+// A client disconnecting without QUIT isn't an error of the server, it is
+// logged at info level.
+func TestServerDisconnectLoggedAsInfo(t *testing.T) {
+	var log syncBuffer
+	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	be := &backend{closeErrors: make(chan error, 1)}
+	_, _, c, _, _ := testServerEhlo(t, be, server.WithLogger(logger))
+
+	_ = c.Close()
+	require.ErrorIs(t, <-be.closeErrors, io.EOF)
+	require.Contains(t, log.String(), `level=INFO msg="connection closed"`)
+	require.NotContains(t, log.String(), "level=ERROR")
 }

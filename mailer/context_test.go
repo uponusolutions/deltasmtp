@@ -217,35 +217,44 @@ func TestSendDNSErrorOnlyFailsItsDomain(t *testing.T) {
 	assert.ErrorIs(t, byRcpt["bob@good.example"].Error, errDialed, "the resolved domain was attempted")
 }
 
-// A server dropping the idle connection without a 421 (timeout, restart): the
-// next Send on the reused Mailer reconnects instead of failing once.
+// A server dropping the idle connection without a 421 (timeout, restart) or
+// resetting it (firewall, load balancer): the next Send on the reused Mailer
+// reconnects instead of failing once. With pipelining MAIL and RCPT are
+// buffered, a reset fails the first write only at DATA, before the reply to
+// MAIL is read.
 func TestSendReconnectsDroppedConnection(t *testing.T) {
 	for _, pipelining := range []bool{false, true} {
-		t.Run(fmt.Sprintf("pipelining=%v", pipelining), func(t *testing.T) {
-			f := &tester.FakeServer{
-				Extensions: []string{"PIPELINING"},
-				Handlers: map[string]tester.FakeHandler{
-					"DATA": func(s *tester.FakeSession, _ string) bool {
-						s.Reply("354 go ahead")
-						if err := s.ReadMessage(); err != nil {
-							return false
-						}
-						s.Reply("250 queued")
-						return false // dropped after the message, without 421
+		for _, reset := range []bool{false, true} {
+			t.Run(fmt.Sprintf("pipelining=%v/reset=%v", pipelining, reset), func(t *testing.T) {
+				f := &tester.FakeServer{
+					Extensions: []string{"PIPELINING"},
+					Handlers: map[string]tester.FakeHandler{
+						"DATA": func(s *tester.FakeSession, _ string) bool {
+							s.Reply("354 go ahead")
+							if err := s.ReadMessage(); err != nil {
+								return false
+							}
+							s.Reply("250 queued")
+							if reset {
+								s.Abort()
+							}
+							return false // dropped after the message, without 421
+						},
 					},
-				},
-			}
-			m := New(WithServerAddresses(f.Listen(t)), WithSecurity(SecurityPlain),
-				WithBasic(client.WithEnablePIPELINING(pipelining)))
-			t.Cleanup(func() { _ = m.Terminate() })
+				}
+				m := New(WithServerAddresses(f.Listen(t)), WithSecurity(SecurityPlain),
+					WithBasic(client.WithEnablePIPELINING(pipelining)))
+				t.Cleanup(func() { _ = m.Terminate() })
 
-			for range 3 {
-				res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, ctxTestMsg)
-				require.NoError(t, err)
-				require.Empty(t, res.Failures)
-				require.Len(t, res.Responses, 1)
-			}
-		})
+				for range 3 {
+					res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, ctxTestMsg)
+					require.NoError(t, err)
+					require.Empty(t, res.Failures)
+					require.Len(t, res.Responses, 1)
+					time.Sleep(10 * time.Millisecond) // the server closed the connection before the next Send
+				}
+			})
+		}
 	}
 }
 

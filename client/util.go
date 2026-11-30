@@ -17,8 +17,15 @@ func validateLine(line string) error {
 // 5321 section 4.5.3.1): a local-part over 64 octets or a path over 256, the
 // angle brackets included. It is measured as given, a quoted local-part with
 // its quotes.
+//
+// It also refuses what would end the path in the command line: angle brackets,
+// a space or a control character outside a quoted local-part. Otherwise e.g.
+// "a@b> NOTIFY=NEVER" would add a parameter to the command.
 func validatePath(mailbox string) error {
 	if err := validateLine(mailbox); err != nil {
+		return err
+	}
+	if err := validatePathChars(mailbox); err != nil {
 		return err
 	}
 	local, _, found := strings.CutLast(mailbox, "@")
@@ -27,6 +34,32 @@ func validatePath(mailbox string) error {
 	}
 	if len(local) > 64 || len(mailbox) > 256-len("<>") {
 		return refusedError("smtp: path too long (RFC 5321 section 4.5.3.1)")
+	}
+	return nil
+}
+
+// validatePathChars refuses a mailbox with a control character, an
+// unterminated quoted local-part, or '<', '>' or a space outside of it: they
+// end the path. Other characters are left to the server, e.g. UTF-8 with SMTPUTF8.
+func validatePathChars(mailbox string) error {
+	quoted, escaped := false, false
+	for i := range len(mailbox) {
+		switch ch := mailbox[i]; {
+		case ch < ' ' || ch == 0x7f:
+			return refusedError("smtp: a path must not contain control characters")
+		case escaped:
+			escaped = false
+		case quoted && ch == '\\': // quoted-pair
+			escaped = true
+		case ch == '"' && (i == 0 || quoted): // quoted local-part (RFC 5321 section 4.1.2)
+			quoted = !quoted
+		case !quoted && (ch == ' ' || ch == '<' || ch == '>'):
+			return refusedError("smtp: a path must not contain angle brackets or spaces")
+		default:
+		}
+	}
+	if quoted {
+		return refusedError("smtp: unterminated quoted local-part")
 	}
 	return nil
 }

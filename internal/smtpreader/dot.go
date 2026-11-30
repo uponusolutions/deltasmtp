@@ -67,7 +67,8 @@ func (r *Dot) Read(b []byte) (int, error) {
 
 	if r.limited {
 		if r.n <= 0 {
-			return 0, deltasmtp.ErrDataTooLarge
+			r.err = deltasmtp.ErrDataTooLarge // sticky, see Err
+			return 0, r.err
 		}
 
 		if int64(len(b)) > r.n {

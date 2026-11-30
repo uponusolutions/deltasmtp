@@ -167,7 +167,7 @@ func TestBdatReaderErrorSticky(t *testing.T) {
 		wantErr error
 	}{
 		{name: "MalformedSize", cmd: "BDAT", arg: "x", wantErr: deltasmtp.ErrBDATMalformedSize},
-		{name: "UnknownArg", cmd: "BDAT", arg: "4 FIRST", wantErr: deltasmtp.ErrBDATUnknownArg},
+		{name: "UnknownArg", cmd: "BDAT", arg: "0 FIRST", wantErr: deltasmtp.ErrBDATUnknownArg},
 		{name: "Reset", cmd: "RSET", wantErr: deltasmtp.ErrBDATReset},
 		{name: "Quit", cmd: "QUIT", wantErr: deltasmtp.ErrBDATQuit},
 		{name: "Unexpected", cmd: "NOOP", wantErr: deltasmtp.ErrBDATExpected},
@@ -206,4 +206,51 @@ func TestBdatReaderEmptyChunk(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, size)
 	require.False(t, last)
+}
+
+// eofReader returns its data together with io.EOF, like a bufio.Reader passing
+// through a large read or a tls.Conn with a close_notify after the data.
+type eofReader struct{ data string }
+
+func (r *eofReader) Read(b []byte) (int, error) {
+	n := copy(b, r.data)
+	r.data = r.data[n:]
+	if r.data == "" {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// The last chunk is complete although the input ends with it.
+func TestBdatReaderEOFWithLastChunk(t *testing.T) {
+	r := NewBdat(5, true, 0, &eofReader{data: "12345"}, nil)
+	res, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, "12345", string(res))
+
+	// A chunk that isn't the last one is incomplete at the end of the input.
+	r = NewBdat(5, false, 0, &eofReader{data: "12345"}, func() (string, string, error) {
+		return "", "", io.EOF
+	})
+	_, err = io.ReadAll(r)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+}
+
+// A chunk size over 32 bits is valid (RFC 3030 sets no maximum).
+func TestBdatArgLargeSize(t *testing.T) {
+	size, last, err := BdatArg("5000000000 LAST")
+	require.NoError(t, err)
+	require.True(t, last)
+	require.Equal(t, int64(5000000000), size)
+
+	// The size of a rejected command is returned, its chunk has to be skipped.
+	size, _, err = BdatArg("6 LAST X")
+	require.ErrorIs(t, err, deltasmtp.ErrBDATTooManyArgs)
+	require.Equal(t, int64(6), size)
+
+	// A size that can't be parsed leaves the connection out of sync.
+	_, _, err = BdatArg("6x")
+	require.ErrorAs(t, err, new(OutOfSyncError))
+	require.ErrorIs(t, err, deltasmtp.ErrBDATMalformedSize)
+	require.False(t, deltasmtp.IsStatusError(err), "not a rejection the session survives")
 }

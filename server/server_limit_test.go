@@ -532,3 +532,20 @@ func TestServerLimit_BdatDiscard(t *testing.T) {
 		}
 	}
 }
+
+// Failed AUTH commands are counted on their own: an accepted recipient in
+// between doesn't allow more password guesses.
+func TestServerLimit_MaxErrorsAuth(t *testing.T) {
+	_, _, c, scanner, _ := testServerEhlo(t, nil, server.WithMaxErrors(3))
+
+	for range 2 {
+		expect(t, c, scanner, "AUTH PLAIN invalid", "501 ")
+		expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+		expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+		expect(t, c, scanner, "RSET", "250 ")
+	}
+	expect(t, c, scanner, "AUTH PLAIN invalid", "501 ")
+	require.True(t, scan(t, c, scanner))
+	require.Equal(t, "421 4.7.0 Too many errors in this session", scanner.Text())
+	require.False(t, scan(t, c, scanner), "expected connection to be closed, got %q", scanner.Text())
+}

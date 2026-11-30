@@ -146,6 +146,8 @@ func WithMaxTransactions(maxTransactions int) Option {
 // isn't affected, one guessing passwords or recipients is. Not counted are the
 // recipients over WithMaxRecipients (452, the client sends them later) and the
 // BDAT chunks discarded after a rejected one (pipelined, RFC 3030).
+// The rejected AUTH commands are also counted on their own, never reset: an
+// accepted recipient between them doesn't allow more password guesses.
 // The rejection which reaches the limit is followed by 421 4.7.0 and the
 // connection is closed.
 // Defaults to 20, zero (or a negative value) disables the limit.

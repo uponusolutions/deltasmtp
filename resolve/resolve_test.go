@@ -234,3 +234,16 @@ func TestLookupUnsortedRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, [][]string{{"primary.example:25"}, {"backup.example:25", "backup2.example:25"}}, got)
 }
+
+// The records of the DNS aren't sorted in place, a caching DNS may share them.
+func TestLookupKeepsRecords(t *testing.T) {
+	records := []*net.MX{
+		{Host: "backup.example.", Pref: 20},
+		{Host: "primary.example.", Pref: 10},
+	}
+	dns := &fakeDNS{mx: map[string][]*net.MX{"x.example": records}}
+	got, err := New(dns).Lookup(t.Context(), "x.example")
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"primary.example:25"}, {"backup.example:25"}}, got)
+	require.Equal(t, "backup.example.", records[0].Host, "the slice of the DNS is unchanged")
+}

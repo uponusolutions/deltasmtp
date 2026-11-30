@@ -332,7 +332,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		if refusal != nil {
 			c.writeStatus(refusal)
 		}
-		c.close(nil)
+		c.close(nil, slog.LevelInfo)
 		return
 	}
 	c.serve()
@@ -391,7 +391,7 @@ func (c *Conn) recoverPanic() {
 	c.writeStatus(deltasmtp.ErrInternal.Status())
 	c.logger().ErrorContext(c.ctx, "panic serving",
 		slog.Any("err", err), slog.String("stack", string(debug.Stack())))
-	c.close(errors.New("recovered from panic inside handleConn"))
+	c.close(errors.New("recovered from panic inside handleConn"), slog.LevelError)
 }
 
 // serve creates the session and runs it until the connection ends.
@@ -413,7 +413,7 @@ func (c *Conn) serve() {
 			status = smtpErr
 		}
 		c.writeStatus(status.Status())
-		c.close(fmt.Errorf("couldn't create session: %w", err))
+		c.close(fmt.Errorf("couldn't create session: %w", err), slog.LevelError)
 		return
 	}
 	c.ctx = ctx
@@ -500,11 +500,21 @@ func (s *Server) Close() error {
 
 	s.locker.Lock()
 	s.closing = true
+	conns := make([]net.Conn, 0, len(s.conns))
 	for conn := range s.conns {
-		// directly close underlying connection
-		_ = conn.conn.Close()
+		conns = append(conns, conn.conn)
 	}
 	s.locker.Unlock()
+
+	// Closed outside the lock, and the underlying connection of TLS: closing a
+	// tls.Conn sends a close_notify alert, which blocks up to 5 seconds if the
+	// client stopped reading. A STARTTLS after the copy wraps the closed connection.
+	for _, nc := range conns {
+		if tc, ok := nc.(*tls.Conn); ok {
+			nc = tc.NetConn()
+		}
+		_ = nc.Close()
+	}
 
 	return err
 }
