@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/mailer"
 	"github.com/uponusolutions/deltasmtp/otelsmtp"
@@ -121,6 +122,8 @@ func TestTelemetryLimit(t *testing.T) {
 
 // panicSession panics in Data after reading the message.
 type panicSession struct{ server.BaseSession }
+
+func (panicSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
 
 func (panicSession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, _ = io.Copy(io.Discard, r())

@@ -8,7 +8,7 @@ replace (
 )
 
 require (
-	github.com/uponusolutions/deltasmtp v0.0.0
+	github.com/uponusolutions/deltasmtp v0.0.14
 	github.com/uponusolutions/deltasmtp/otelsmtp v0.0.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.47.0

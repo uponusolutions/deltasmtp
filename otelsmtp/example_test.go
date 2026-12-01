@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/mailer"
 	"github.com/uponusolutions/deltasmtp/otelsmtp"
@@ -221,6 +222,9 @@ type session struct {
 
 	tracer trace.Tracer
 }
+
+// Rcpt accepts every recipient, a real backend checks its mailboxes.
+func (*session) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
 
 // Data gets the context of the span smtp.message: a span started from it, e.g.
 // storing the message, is its child.

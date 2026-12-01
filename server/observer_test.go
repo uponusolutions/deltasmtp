@@ -90,6 +90,8 @@ type ctxSession struct {
 	values chan any
 }
 
+func (ctxSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
+
 func (s ctxSession) Data(ctx context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	s.values <- ctx.Value(observerKey{})
 	if _, err := io.Copy(io.Discard, r()); err != nil {
@@ -264,6 +266,8 @@ func bdat(t *testing.T, c net.Conn, scanner *bufio.Scanner, cmd, prefix string) 
 
 // panicSession panics in Data after reading the message.
 type panicSession struct{ server.BaseSession }
+
+func (panicSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
 
 func (panicSession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
 	_, _ = io.Copy(io.Discard, r())
