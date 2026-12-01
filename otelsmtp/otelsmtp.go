@@ -186,58 +186,60 @@ func (t *Telemetry) newInstruments(meter metric.Meter) error {
 		errs = append(errs, err)
 		return h
 	}
-	var err error
-
-	t.activeConns, err = meter.Int64UpDownCounter("smtp.server.active_connections",
-		metric.WithUnit("{connection}"), metric.WithDescription("Number of connections the server is serving."))
-	errs = append(errs, err)
-	t.connDuration = duration("smtp.server.connection.duration", "Duration of the connections of the server.")
-	t.messageDuration = duration("smtp.server.message.duration",
-		"Duration of receiving a message, including Session.Data.")
-	t.messageSize, err = meter.Int64Histogram("smtp.server.message.size", metric.WithUnit("By"),
-		metric.WithDescription("Size of the messages received."), metric.WithExplicitBucketBoundaries(sizeBuckets...))
-	errs = append(errs, err)
-	t.rejections, err = meter.Int64Counter("smtp.server.rejections", metric.WithUnit("{rejection}"),
-		metric.WithDescription("Number of commands rejected with a negative reply."))
-	errs = append(errs, err)
-	t.dialDuration = duration("smtp.client.dial.duration", "Duration of connecting, up to the EHLO reply.")
-	t.sendDuration = duration("smtp.client.send.duration", "Duration of sending a mail to a server.")
-	t.recipients, err = meter.Int64Counter("smtp.client.recipients", metric.WithUnit("{recipient}"),
-		metric.WithDescription("Number of recipients sent to, by outcome."))
-	errs = append(errs, err)
-
 	rate := func(name, desc string) metric.Float64Histogram {
 		h, err := meter.Float64Histogram(name, metric.WithUnit("By/s"), metric.WithDescription(desc),
 			metric.WithExplicitBucketBoundaries(rateBuckets...))
 		errs = append(errs, err)
 		return h
 	}
-	t.refused, err = meter.Int64Counter("smtp.server.connections.refused", metric.WithUnit("{connection}"),
-		metric.WithDescription("Number of connections refused, by reason."))
-	errs = append(errs, err)
-	t.messageRcpts, err = meter.Int64Histogram("smtp.server.message.recipients", metric.WithUnit("{recipient}"),
-		metric.WithDescription("Number of recipients of the messages received."),
-		metric.WithExplicitBucketBoundaries(rcptBuckets...))
-	errs = append(errs, err)
+	histogram := func(name, unit, desc string, buckets []float64) metric.Int64Histogram {
+		h, err := meter.Int64Histogram(name, metric.WithUnit(unit), metric.WithDescription(desc),
+			metric.WithExplicitBucketBoundaries(buckets...))
+		errs = append(errs, err)
+		return h
+	}
+	counter := func(name, unit, desc string) metric.Int64Counter {
+		c, err := meter.Int64Counter(name, metric.WithUnit(unit), metric.WithDescription(desc))
+		errs = append(errs, err)
+		return c
+	}
+	upDownCounter := func(name, unit, desc string) metric.Int64UpDownCounter {
+		c, err := meter.Int64UpDownCounter(name, metric.WithUnit(unit), metric.WithDescription(desc))
+		errs = append(errs, err)
+		return c
+	}
+
+	t.activeConns = upDownCounter("smtp.server.active_connections", "{connection}",
+		"Number of connections the server is serving.")
+	t.connDuration = duration("smtp.server.connection.duration", "Duration of the connections of the server.")
+	t.messageDuration = duration("smtp.server.message.duration",
+		"Duration of receiving a message, including Session.Data.")
+	t.messageSize = histogram("smtp.server.message.size", "By", "Size of the messages received.", sizeBuckets)
+	t.rejections = counter("smtp.server.rejections", "{rejection}",
+		"Number of commands rejected with a negative reply.")
+	t.dialDuration = duration("smtp.client.dial.duration", "Duration of connecting, up to the EHLO reply.")
+	t.sendDuration = duration("smtp.client.send.duration", "Duration of sending a mail to a server.")
+	t.recipients = counter("smtp.client.recipients", "{recipient}", "Number of recipients sent to, by outcome.")
+
+	t.refused = counter("smtp.server.connections.refused", "{connection}",
+		"Number of connections refused, by reason.")
+	t.messageRcpts = histogram("smtp.server.message.recipients", "{recipient}",
+		"Number of recipients of the messages received.", rcptBuckets)
 	t.messageTransfer = duration("smtp.server.message.transfer.duration",
 		"Duration of receiving a message until its end was read.")
 	t.messageRate = rate("smtp.server.message.transfer.rate",
 		"Rate the messages of at least "+rateMinSizeText+" were received with.")
-	t.clientConns, err = meter.Int64Counter("smtp.client.connections", metric.WithUnit("{connection}"),
-		metric.WithDescription("Number of connections of the mailers, by how they are secured."))
-	errs = append(errs, err)
-	t.clientSize, err = meter.Int64Histogram("smtp.client.message.size", metric.WithUnit("By"),
-		metric.WithDescription("Size of the messages sent."), metric.WithExplicitBucketBoundaries(sizeBuckets...))
-	errs = append(errs, err)
+	t.clientConns = counter("smtp.client.connections", "{connection}",
+		"Number of connections of the mailers, by how they are secured.")
+	t.clientSize = histogram("smtp.client.message.size", "By", "Size of the messages sent.", sizeBuckets)
 	t.clientTransfer = duration("smtp.client.message.transfer.duration",
 		"Duration of sending a message, from its first byte until the reply to it.")
 	t.clientReply = duration("smtp.client.message.reply.duration",
 		"Duration of waiting for the reply after writing a message, included in the transfer duration.")
 	t.clientRate = rate("smtp.client.message.transfer.rate",
 		"Rate the messages of at least "+rateMinSizeText+" were sent with, until the reply.")
-	t.clientActive, err = meter.Int64UpDownCounter("smtp.client.active_connections",
-		metric.WithUnit("{connection}"), metric.WithDescription("Number of connections the clients have open."))
-	errs = append(errs, err)
+	t.clientActive = upDownCounter("smtp.client.active_connections", "{connection}",
+		"Number of connections the clients have open.")
 	t.clientConnTime = duration("smtp.client.connection.duration",
 		"Duration of the connections of the clients, from the EHLO reply until closed.")
 	return errors.Join(errs...)
@@ -318,7 +320,7 @@ func (t *Telemetry) start(ctx context.Context, name string, k kind, opts []trace
 // observer passed neither the returned context nor one derived from it (e.g.
 // the context of the session to MessageEnd, it doesn't end smtp.session).
 func (t *Telemetry) end(ctx context.Context, k kind) (s *started, seconds float64, ok bool) {
-	if s = t.startedOf(ctx); s == nil || s.kind != k {
+	if s = t.startedKind(ctx, k); s == nil {
 		return nil, 0, false
 	}
 	return s, time.Since(s.start).Seconds(), true

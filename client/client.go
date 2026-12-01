@@ -23,6 +23,7 @@
 package client
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -48,7 +49,7 @@ type Client struct {
 	session  session
 	deadline deadline.Renewer // command deadline of session.conn
 	receiver *smtpreader.Receiver
-	sender   *smtpwriter.Sender
+	sender   *bufio.Writer
 
 	cmdBuf bytes.Buffer // see cmdBuffer
 
@@ -221,7 +222,7 @@ func (c *Client) setConn(conn net.Conn) {
 	if c.sender != nil {
 		c.sender.Reset(conn)
 	} else {
-		c.sender = smtpwriter.NewSender(conn, c.cfg.writerSize)
+		c.sender = bufio.NewWriterSize(conn, c.cfg.writerSize) // a size of 0 or less uses 4 KiB
 	}
 }
 
@@ -311,7 +312,7 @@ func (c *Client) greet() error {
 // while pipelined replies are pending, the connection is closed on any other error.
 func (c *Client) Hello() error {
 	// The pending replies would be read as the reply to EHLO.
-	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
+	if c.pendingReplies() {
 		return ErrPipeliningNoPendingRequired
 	}
 
@@ -416,7 +417,7 @@ func (c *Client) ehlo(name string) error {
 // closed, except for 421 (the server closes it). If the server accepts the command
 // but the tls handshake fails, the connection is closed.
 func (c *Client) StartTLS(config *tls.Config, serverName string) error {
-	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
+	if c.pendingReplies() {
 		return ErrPipeliningNoPendingRequired
 	}
 

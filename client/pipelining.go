@@ -200,6 +200,12 @@ func (c *Client) ClearResponses() error {
 // connected, the server supports PIPELINING and it isn't disabled by
 // WithEnablePIPELINING.
 func (c *Client) PipeliningActive() bool {
-	_, ok := c.session.ext["PIPELINING"]
-	return ok && c.cfg.pipelining && c.session.conn != nil
+	return c.hasExt("PIPELINING") && c.cfg.pipelining && c.session.conn != nil
+}
+
+// pendingReplies reports whether pipelined replies are pending, a command that
+// can't be pipelined returns ErrPipeliningNoPendingRequired then: its reply
+// would be read as one of them.
+func (c *Client) pendingReplies() bool {
+	return c.PipeliningActive() && c.session.pipelining.pending > 0
 }

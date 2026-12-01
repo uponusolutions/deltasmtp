@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/internal/smtpreader"
-	"github.com/uponusolutions/deltasmtp/internal/smtpwriter"
 )
 
 func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
@@ -155,12 +155,12 @@ func (c *Conn) serve() {
 
 // newSender returns the writer of a new connection, with the buffer of a
 // closed one if possible.
-func (s *Server) newSender(conn net.Conn) *smtpwriter.Sender {
-	if sender, ok := s.senders.Get().(*smtpwriter.Sender); ok {
+func (s *Server) newSender(conn net.Conn) *bufio.Writer {
+	if sender, ok := s.senders.Get().(*bufio.Writer); ok {
 		sender.Reset(conn)
 		return sender
 	}
-	return smtpwriter.NewSender(conn, s.writerSize)
+	return bufio.NewWriterSize(conn, s.writerSize) // a size of 0 or less uses 4 KiB
 }
 
 // newReceiver returns the reader of a new connection, with the buffer of a

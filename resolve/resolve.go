@@ -139,31 +139,26 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 			}
 			continue
 		}
+		var addresses [][]string
+		var err error
 		if invalid != nil {
-			err := fmt.Errorf("%w %s: %w", ErrInvalidDomain, domain, invalid)
-			domainToServer[domain] = cache{index: res.addError(rcpt, err), err: err}
-			continue
-		}
-
-		addresses, err := r.Lookup(ctx, domain)
-		if err != nil {
-			// Only this domain fails, temporarily: the error isn't permanent.
-			lookupErrs = append(lookupErrs, err)
-			domainToServer[domain] = cache{index: res.addError(rcpt, err), err: err}
-			continue
-		}
-
-		if len(addresses) == 0 {
-			err = fmt.Errorf("%w for %s", ErrNoMailServer, domain)
-			domainToServer[domain] = cache{
-				index: res.addError(rcpt, err),
-				err:   err,
+			err = fmt.Errorf("%w %s: %w", ErrInvalidDomain, domain, invalid)
+		} else {
+			addresses, err = r.Lookup(ctx, domain)
+			switch {
+			case err != nil:
+				// Only this domain fails, temporarily: the error isn't permanent.
+				lookupErrs = append(lookupErrs, err)
+			case len(addresses) == 0:
+				err = fmt.Errorf("%w for %s", ErrNoMailServer, domain)
+			default: // resolved
 			}
+		}
+		if err != nil {
+			domainToServer[domain] = cache{index: res.addError(rcpt, err), err: err}
 			continue
 		}
-		domainToServer[domain] = cache{
-			index: res.addServer(rcpt, addresses),
-		}
+		domainToServer[domain] = cache{index: res.addServer(rcpt, addresses)}
 	}
 
 	return res, errors.Join(lookupErrs...)

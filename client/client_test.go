@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -19,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/internal/smtpreader"
-	"github.com/uponusolutions/deltasmtp/internal/smtpwriter"
 	"github.com/uponusolutions/deltasmtp/tester"
 
 	"github.com/uponusolutions/go-sasl"
@@ -32,7 +32,7 @@ func TestBasic(t *testing.T) {
 	c := &Client{
 		session:  session{conn: fake},
 		receiver: smtpreader.NewReceiver(fake, 4096, 0, 0),
-		sender:   smtpwriter.NewSender(fake, 4096),
+		sender:   bufio.NewWriterSize(fake, 4096),
 		cfg: Config{
 			localName: "localhost",
 		},

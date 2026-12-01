@@ -15,8 +15,7 @@ import (
 // ChunkingActive reports whether Content and ContentResponse use BDAT instead of DATA.
 // With pipelining active, Content doesn't send BDAT, ContentResponse does.
 func (c *Client) ChunkingActive() bool {
-	_, ok := c.session.ext["CHUNKING"]
-	return ok && c.cfg.chunking
+	return c.hasExt("CHUNKING") && c.cfg.chunking
 }
 
 // Verify checks the validity of an email address on the server.
@@ -53,7 +52,7 @@ func (c *Client) Verify(addr string, opts *deltasmtp.VrfyOptions) error {
 	sb.WriteString(addr)
 
 	if opts != nil && opts.SMTPUTF8 {
-		if _, ok := c.session.ext["SMTPUTF8"]; !ok {
+		if !c.hasExt("SMTPUTF8") {
 			return refusedError("smtp: server does not support SMTPUTF8")
 		}
 		sb.WriteString(" SMTPUTF8")
@@ -111,13 +110,13 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 	if opts.Size < 0 { // RFC 1870: size-value = 1*20DIGIT
 		return refusedError("smtp: negative message size")
 	}
-	if _, ok := c.session.ext["SIZE"]; ok && opts.Size > 0 {
+	if c.hasExt("SIZE") && opts.Size > 0 {
 		var num [20]byte
 		sb.WriteString(" SIZE=")
 		sb.Write(strconv.AppendInt(num[:0], opts.Size, 10))
 	}
 	if opts.RequireTLS {
-		if _, ok := c.session.ext["REQUIRETLS"]; !ok {
+		if !c.hasExt("REQUIRETLS") {
 			return refusedError("smtp: server does not support REQUIRETLS")
 		}
 		// RFC 8689 section 2: the option is only sent on a TLS session.
@@ -127,12 +126,12 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 		sb.WriteString(" REQUIRETLS")
 	}
 	if opts.SMTPUTF8 {
-		if _, ok := c.session.ext["SMTPUTF8"]; !ok {
+		if !c.hasExt("SMTPUTF8") {
 			return refusedError("smtp: server does not support SMTPUTF8")
 		}
 		sb.WriteString(" SMTPUTF8")
 	}
-	if _, ok := c.session.ext["DSN"]; ok {
+	if c.hasExt("DSN") {
 		if opts.Return != "" {
 			sb.WriteString(" RET=")
 			sb.WriteString(string(opts.Return))
@@ -143,7 +142,7 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 		}
 	}
 	// AUTH and XOORG are discarded if the server doesn't support them.
-	if _, ok := c.session.ext["AUTH"]; ok && opts.Auth != nil {
+	if c.hasExt("AUTH") && opts.Auth != nil {
 		sb.WriteString(" AUTH=")
 		if *opts.Auth == "" {
 			sb.WriteString("<>") // the identity is unknown (RFC 4954 section 5)
@@ -151,14 +150,14 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 			sb.WriteString(encodeXtext(*opts.Auth))
 		}
 	}
-	if _, ok := c.session.ext["XOORG"]; ok && opts.XOORG != nil {
+	if c.hasExt("XOORG") && opts.XOORG != nil {
 		sb.WriteString(" XOORG=")
 		sb.WriteString(encodeXtext(*opts.XOORG))
 	}
-	if _, ok := c.session.ext["DELIVERBY"]; ok && opts.DeliverBy != nil {
+	if c.hasExt("DELIVERBY") && opts.DeliverBy != nil {
 		mailDeliverBy(sb, opts.DeliverBy)
 	}
-	if _, ok := c.session.ext["MT-PRIORITY"]; ok && opts.MTPriority != nil {
+	if c.hasExt("MT-PRIORITY") && opts.MTPriority != nil {
 		sb.WriteString(" MT-PRIORITY=")
 		sb.WriteString(strconv.Itoa(*opts.MTPriority))
 	}
@@ -223,7 +222,7 @@ func mailDeliverBy(sb *bytes.Buffer, by *deltasmtp.DeliverByOptions) {
 // mailBody adds the BODY parameter for body to the MAIL command in sb. Without a
 // body BODY=8BITMIME is sent if the server supports it.
 func (c *Client) mailBody(sb *bytes.Buffer, body deltasmtp.BodyType) error {
-	_, has8BITMIME := c.session.ext["8BITMIME"]
+	has8BITMIME := c.hasExt("8BITMIME")
 	switch body {
 	case "": // 8BITMIME if possible
 		if has8BITMIME {
@@ -287,10 +286,10 @@ func (c *Client) Rcpt(to string, opts *deltasmtp.RcptOptions) error {
 	sb.WriteString("RCPT TO:<")
 	sb.WriteString(to)
 	sb.WriteString(">")
-	if _, ok := c.session.ext["DSN"]; ok && opts != nil {
-		rcptDSN(sb, opts, c.session.ext)
+	if c.hasExt("DSN") && opts != nil {
+		c.rcptDSN(sb, opts)
 	}
-	if _, ok := c.session.ext["RRVS"]; ok && opts != nil && !opts.RequireRecipientValidSince.IsZero() {
+	if c.hasExt("RRVS") && opts != nil && !opts.RequireRecipientValidSince.IsZero() {
 		sb.WriteString(" RRVS=")
 		sb.WriteString(opts.RequireRecipientValidSince.Format(time.RFC3339))
 	}
@@ -329,7 +328,7 @@ func checkRcptOptions(opts *deltasmtp.RcptOptions) error {
 
 // rcptDSN adds the DSN parameters, checked by checkRcptOptions, to the RCPT
 // command in sb.
-func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]string) {
+func (c *Client) rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions) {
 	if len(opts.Notify) != 0 {
 		sb.WriteString(" NOTIFY=")
 		for i, v := range opts.Notify {
@@ -343,7 +342,7 @@ func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]strin
 		var enc string
 		switch opts.OriginalRecipientType {
 		case deltasmtp.DSNAddressTypeUTF8:
-			if _, ok := ext["SMTPUTF8"]; ok {
+			if c.hasExt("SMTPUTF8") {
 				enc = encodeUTF8AddrUnitext(opts.OriginalRecipient)
 			} else {
 				enc = encodeUTF8AddrXtext(opts.OriginalRecipient)
@@ -409,8 +408,7 @@ func (c *Client) Data() (*ContentCloser, error) {
 	if c.PipeliningActive() {
 		return nil, ErrContentPending
 	}
-	c.dotWriter.Reset(c.sender.Writer)
-	return c.newContentCloser(&c.dotWriter), nil
+	return c.dataWriter(), nil
 }
 
 // DataResponse reads the reply to the DATA sent by Data with pipelining active
@@ -419,8 +417,13 @@ func (c *Client) DataResponse() (*ContentCloser, error) {
 	if err := c.readResponseValid(354); err != nil {
 		return nil, err
 	}
-	c.dotWriter.Reset(c.sender.Writer)
-	return c.newContentCloser(&c.dotWriter), nil
+	return c.dataWriter(), nil
+}
+
+// dataWriter returns the writer of the message after the 354 reply to DATA.
+func (c *Client) dataWriter() *ContentCloser {
+	c.dotWriter.Reset(c.sender)
+	return c.newContentCloser(&c.dotWriter)
 }
 
 // Bdat returns a writer that sends the message, headers and body, in BDAT
@@ -440,14 +443,14 @@ func (c *Client) Bdat(size int64) (*ContentCloser, error) {
 	if c.session.conn == nil {
 		return nil, ErrNotConnected
 	}
-	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
+	if c.pendingReplies() {
 		return nil, ErrPipeliningNoPendingRequired
 	}
 
 	if !c.cfg.chunking {
 		return nil, refusedError("smtp: chunking is disabled on the client")
 	}
-	if _, ok := c.session.ext["CHUNKING"]; !ok {
+	if !c.hasExt("CHUNKING") {
 		return nil, refusedError("smtp: server doesn't support chunking")
 	}
 
@@ -455,14 +458,14 @@ func (c *Client) Bdat(size int64) (*ContentCloser, error) {
 	if size == 0 && c.cfg.chunkingBufferSize > 0 {
 		buffer := getChunkingBuffer(c.cfg.chunkingBufferSize)
 
-		c.bdatBufferedWriter.Reset(c.sender.Writer, c.bdatReplyFunc(), size, (*buffer)[:c.cfg.chunkingBufferSize])
+		c.bdatBufferedWriter.Reset(c.sender, c.bdatReplyFunc(), size, (*buffer)[:c.cfg.chunkingBufferSize])
 		cc := c.newContentCloser(&c.bdatBufferedWriter)
 		cc.chunkingBuffer = buffer
 
 		return cc, nil
 	}
 
-	c.bdatWriter.Reset(c.sender.Writer, c.bdatReplyFunc(), size)
+	c.bdatWriter.Reset(c.sender, c.bdatReplyFunc(), size)
 	return c.newContentCloser(&c.bdatWriter), nil
 }
 

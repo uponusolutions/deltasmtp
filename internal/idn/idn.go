@@ -11,8 +11,8 @@ import (
 	"errors"
 	"net"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/uponusolutions/deltasmtp/internal/parse"
 	"golang.org/x/net/idna"
 )
 
@@ -22,7 +22,7 @@ var ErrInvalid = errors.New("invalid internationalized domain name")
 
 // ToASCII returns domain with its labels as A-labels, unchanged if it is ASCII.
 func ToASCII(domain string) (string, error) {
-	if IsASCII(domain) {
+	if parse.IsASCII(domain) {
 		return domain, nil
 	}
 	ascii, err := idna.Lookup.ToASCII(domain)
@@ -37,7 +37,7 @@ func ToASCII(domain string) (string, error) {
 // A mailbox without '@' or with an ASCII domain is returned unchanged.
 func Mailbox(mailbox string) (string, error) {
 	local, domain, found := strings.CutLast(mailbox, "@")
-	if !found || IsASCII(domain) {
+	if !found || parse.IsASCII(domain) {
 		return mailbox, nil
 	}
 	ascii, err := ToASCII(domain)
@@ -50,7 +50,7 @@ func Mailbox(mailbox string) (string, error) {
 // HostPort returns hostport (host:port) with its host as A-labels, unchanged if
 // it is ASCII or not a host:port.
 func HostPort(hostport string) (string, error) {
-	if IsASCII(hostport) {
+	if parse.IsASCII(hostport) {
 		return hostport, nil
 	}
 	host, port, err := net.SplitHostPort(hostport)
@@ -61,14 +61,4 @@ func HostPort(hostport string) (string, error) {
 		return "", err
 	}
 	return net.JoinHostPort(host, port), nil
-}
-
-// IsASCII reports whether s has only ASCII bytes.
-func IsASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }

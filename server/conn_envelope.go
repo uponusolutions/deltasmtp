@@ -150,9 +150,9 @@ func (c *Conn) mailParam(opts *deltasmtp.MailOptions, arg parse.Arg) error {
 		}
 		opts.Auth = &value
 	case "BY":
-		return handleMailBY(c.server, opts, arg.Value)
+		return mailBY(c.server, opts, arg.Value)
 	case "MT-PRIORITY":
-		return handleMailMTPRIORITY(c.server, opts, arg.Value)
+		return mailMTPRIORITY(c.server, opts, arg.Value)
 	default:
 		return deltasmtp.ErrUnknownMailArg
 	}
@@ -173,7 +173,7 @@ func flagParam(flag *bool, enabled bool, value string, notImplemented, malformed
 	return nil
 }
 
-func handleMailBY(server *Server, opts *deltasmtp.MailOptions, value string) error {
+func mailBY(server *Server, opts *deltasmtp.MailOptions, value string) error {
 	if !server.enableDELIVERBY {
 		return deltasmtp.ErrDELIVERBYNotImplemented
 	}
@@ -206,7 +206,7 @@ func (c *Conn) validateAddress(addr string, rejected *deltasmtp.StatusError) err
 	return c.newStatusError(rejected, err)
 }
 
-func handleMailMTPRIORITY(server *Server, opts *deltasmtp.MailOptions, value string) error {
+func mailMTPRIORITY(server *Server, opts *deltasmtp.MailOptions, value string) error {
 	if !server.enableMTPRIORITY {
 		return deltasmtp.ErrMTPRIORITYNotImplemented
 	}
@@ -257,23 +257,9 @@ func (c *Conn) handleRcpt(arg string) error {
 	}
 
 	opts := &deltasmtp.RcptOptions{}
-
 	for _, arg := range args {
-		switch arg.Key {
-		case "NOTIFY":
-			if err := handleRcptNotify(c.server, opts, arg.Value); err != nil {
-				return err
-			}
-		case "ORCPT":
-			if err := handleRcptORCPT(c.server, opts, arg.Value); err != nil {
-				return err
-			}
-		case "RRVS":
-			if err := handleRcptRRVS(c.server, opts, arg.Value); err != nil {
-				return err
-			}
-		default:
-			return deltasmtp.ErrUnknownRcptArg
+		if err := c.rcptParam(opts, arg); err != nil {
+			return err
 		}
 	}
 
@@ -287,7 +273,22 @@ func (c *Conn) handleRcpt(arg string) error {
 	return nil
 }
 
-func handleRcptNotify(server *Server, opts *deltasmtp.RcptOptions, value string) error {
+// rcptParam applies a RCPT parameter (RFC 5321 section 4.1.1.11) to opts or
+// rejects it.
+func (c *Conn) rcptParam(opts *deltasmtp.RcptOptions, arg parse.Arg) error {
+	switch arg.Key {
+	case "NOTIFY":
+		return rcptNotify(c.server, opts, arg.Value)
+	case "ORCPT":
+		return rcptORCPT(c.server, opts, arg.Value)
+	case "RRVS":
+		return rcptRRVS(c.server, opts, arg.Value)
+	default:
+		return deltasmtp.ErrUnknownRcptArg
+	}
+}
+
+func rcptNotify(server *Server, opts *deltasmtp.RcptOptions, value string) error {
 	if !server.enableDSN {
 		return deltasmtp.ErrNOTIFYNotImplemented
 	}
@@ -302,7 +303,7 @@ func handleRcptNotify(server *Server, opts *deltasmtp.RcptOptions, value string)
 	return nil
 }
 
-func handleRcptORCPT(server *Server, opts *deltasmtp.RcptOptions, value string) error {
+func rcptORCPT(server *Server, opts *deltasmtp.RcptOptions, value string) error {
 	if !server.enableDSN {
 		return deltasmtp.ErrORCPTNotImplemented
 	}
@@ -315,7 +316,7 @@ func handleRcptORCPT(server *Server, opts *deltasmtp.RcptOptions, value string) 
 	return nil
 }
 
-func handleRcptRRVS(server *Server, opts *deltasmtp.RcptOptions, value string) error {
+func rcptRRVS(server *Server, opts *deltasmtp.RcptOptions, value string) error {
 	if !server.enableRRVS {
 		return deltasmtp.ErrRRVSNotImplemented
 	}

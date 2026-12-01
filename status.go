@@ -53,7 +53,7 @@ func (e *StatusError) Error() string {
 // Permanent reports whether the reply is a permanent failure (5xx), see
 // Failure.Permanent.
 func (e *StatusError) Permanent() bool {
-	return e.Code/100 == 5
+	return e.Status().Permanent()
 }
 
 // IsStatusError reports whether err is, or wraps, a *StatusError, e.g. a reply of the

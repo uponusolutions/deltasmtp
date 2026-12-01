@@ -534,3 +534,22 @@ func TestClientVerifyBrackets(t *testing.T) {
 	require.NoError(t, c.Verify("bob@example.org", nil))
 	require.Equal(t, "VRFY <bob@example.org>\r\nVRFY bob@example.org\r\n", wrote.String())
 }
+
+// WriteString writes a string larger than the copy buffer in parts, unchanged.
+func TestContentCloser_WriteString(t *testing.T) {
+	body := strings.Repeat("0123456789abcdef", 5000) // 80000 bytes, more than 32 KiB
+
+	c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n250 2.0.0 OK\r\n")
+	require.NoError(t, c.ehlo(c.cfg.localName))
+
+	w, err := c.Bdat(int64(len(body)))
+	require.NoError(t, err)
+	n, err := w.WriteString(body)
+	require.NoError(t, err)
+	require.Equal(t, len(body), n)
+	require.NoError(t, w.Close())
+	require.Contains(t, wrote.String(), "BDAT "+strconv.Itoa(len(body))+" LAST\r\n"+body)
+
+	_, err = w.WriteString("def")
+	require.ErrorIs(t, err, ErrContentClosed)
+}

@@ -25,8 +25,8 @@ type ContentCloser struct {
 // so a new connection does not have to allocate (and zero) its own.
 var chunkingBuffers sync.Pool
 
-// copyBuffers holds the buffers of ReadFrom, it would allocate 32 KB for every
-// message otherwise.
+// copyBuffers holds the buffers of ReadFrom and WriteString, they would
+// allocate 32 KB for every message otherwise.
 var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {
@@ -55,6 +55,28 @@ func (d *ContentCloser) Write(p []byte) (int, error) {
 	n, err := d.writer.Write(p)
 	d.writeFailed(err)
 	return n, err
+}
+
+// WriteString writes s as part of the message, it implements io.StringWriter.
+// s is written in parts through a pooled buffer, []byte(s) would copy it at once.
+func (d *ContentCloser) WriteString(s string) (int, error) {
+	if err := d.writable(); err != nil {
+		return 0, err
+	}
+	buf := getCopyBuffer()
+	defer copyBuffers.Put(buf)
+	written := 0
+	for len(s) > 0 {
+		n := copy(*buf, s)
+		k, err := d.writer.Write((*buf)[:n])
+		written += k
+		if err != nil {
+			d.writeFailed(err)
+			return written, err
+		}
+		s = s[n:]
+	}
+	return written, nil
 }
 
 // ReadFrom writes the message read from r, it implements io.ReaderFrom. Like

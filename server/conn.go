@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"github.com/uponusolutions/deltasmtp/internal/deadline"
 	"github.com/uponusolutions/deltasmtp/internal/parse"
 	"github.com/uponusolutions/deltasmtp/internal/smtpreader"
-	"github.com/uponusolutions/deltasmtp/internal/smtpwriter"
 )
 
 // closeError ends the session after the client exceeded a limit: reply is
@@ -75,7 +75,7 @@ type Conn struct {
 
 	conn     net.Conn
 	receiver *smtpreader.Receiver
-	sender   *smtpwriter.Sender
+	sender   *bufio.Writer
 
 	deadline deadline.Renewer // command deadline of conn
 

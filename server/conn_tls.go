@@ -9,7 +9,7 @@ import (
 
 // handleStartTLS upgrades the connection to TLS (RFC 3207).
 func (c *Conn) handleStartTLS() error {
-	if _, isTLS := c.TLSConnectionState(); isTLS {
+	if c.isTLS() {
 		return deltasmtp.ErrAlreadyTLS
 	}
 

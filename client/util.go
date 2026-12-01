@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/uponusolutions/deltasmtp/internal/idn"
+	"github.com/uponusolutions/deltasmtp/internal/parse"
 )
 
 // validateLine checks to see if a line has CR or LF.
@@ -188,7 +189,7 @@ func validLimitValue(s string) bool {
 // if the server supports it (RFC 6531 section 3.2). An ASCII mailbox is
 // returned at once.
 func asciiMailbox(mailbox string, smtputf8 bool) (string, error) {
-	if smtputf8 || idn.IsASCII(mailbox) {
+	if smtputf8 || parse.IsASCII(mailbox) {
 		return mailbox, nil
 	}
 	ascii, err := idn.Mailbox(mailbox)

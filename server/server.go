@@ -153,7 +153,7 @@ type Server struct {
 
 	// Buffers of closed connections, reused by new ones. All connections of a
 	// server have the same buffer sizes.
-	senders   sync.Pool // *smtpwriter.Sender
+	senders   sync.Pool // *bufio.Writer
 	receivers sync.Pool // *smtpreader.Receiver
 }
 
@@ -260,12 +260,10 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	}
 
 	s.locker.Lock()
-	select {
-	case <-s.done:
+	if s.closed() {
 		s.locker.Unlock()
 		_ = l.Close()
 		return nil
-	default:
 	}
 	s.listeners = append(s.listeners, l)
 	s.locker.Unlock()
@@ -275,11 +273,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	for {
 		c, err := l.Accept()
 		if err != nil {
-			select {
-			case <-s.done:
-				// we called Close()
+			if s.closed() { // by Close or Shutdown
 				return nil
-			default:
 			}
 			if retryAccept(err) {
 				// Doubles from 5ms up to 1s.
@@ -300,12 +295,10 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 		// Under the lock and only while open: Shutdown waits for the connections
 		// once done is closed, an Add after that would race with its Wait.
 		s.locker.Lock()
-		select {
-		case <-s.done:
+		if s.closed() {
 			s.locker.Unlock()
 			_ = c.Close()
 			return nil
-		default:
 		}
 		s.wg.Add(1)
 		s.locker.Unlock()
@@ -410,6 +403,16 @@ func retryAccept(err error) bool {
 		errors.Is(err, syscall.ECONNABORTED)
 }
 
+// closed reports whether Close or Shutdown was called.
+func (s *Server) closed() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // closeListeners marks the server as closed and closes its listeners. It
 // returns ErrServerClosed if the server was closed before, otherwise the first
 // error of closing a listener.
@@ -419,12 +422,10 @@ func (s *Server) closeListeners() error {
 	s.locker.Lock()
 	defer s.locker.Unlock()
 
-	select {
-	case <-s.done:
+	if s.closed() {
 		return ErrServerClosed
-	default:
-		close(s.done)
 	}
+	close(s.done)
 
 	var err error
 	for _, l := range s.listeners {

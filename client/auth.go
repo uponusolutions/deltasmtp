@@ -14,7 +14,7 @@ import (
 //
 // A rejection of the server is a *deltasmtp.StatusError.
 func (c *Client) Auth(saslClient sasl.Client) error {
-	if c.PipeliningActive() && c.session.pipelining.pending > 0 {
+	if c.pendingReplies() {
 		return ErrPipeliningNoPendingRequired
 	}
 
@@ -27,12 +27,11 @@ func (c *Client) Auth(saslClient sasl.Client) error {
 	if err != nil {
 		return err
 	}
-	var resp64 []byte
+	var resp64 string
 	if len(resp) > 0 {
-		resp64 = make([]byte, encoding.EncodedLen(len(resp)))
-		encoding.Encode(resp64, resp)
+		resp64 = encoding.EncodeToString(resp)
 	} else if resp != nil {
-		resp64 = []byte{'='}
+		resp64 = "=" // the empty initial response (RFC 4954 section 4)
 	}
 
 	var status *deltasmtp.Status
@@ -49,10 +48,10 @@ func (c *Client) Auth(saslClient sasl.Client) error {
 			if strings.Join(status.Lines, "") != "" {
 				return c.authAbort(errors.New("smtp: server sent a challenge instead of asking for the initial response"))
 			}
-			status, err = c.cmd(0, string(resp64))
+			status, err = c.cmd(0, resp64)
 		}
 	} else {
-		status, err = c.cmd(0, "AUTH "+mech+" "+string(resp64))
+		status, err = c.cmd(0, "AUTH "+mech+" "+resp64)
 	}
 
 	if err != nil {
@@ -70,9 +69,7 @@ func (c *Client) Auth(saslClient sasl.Client) error {
 			if err != nil {
 				return c.authAbort(err)
 			}
-			resp64 = make([]byte, encoding.EncodedLen(len(resp)))
-			encoding.Encode(resp64, resp)
-			status, err = c.cmd(0, string(resp64))
+			status, err = c.cmd(0, encoding.EncodeToString(resp))
 			if err != nil {
 				return err
 			}

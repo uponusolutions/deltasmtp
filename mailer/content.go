@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sync"
 )
 
 // content is a message opened for a transaction: data or str, or r if it isn't nil.
@@ -63,38 +62,15 @@ func (m content) close() {
 
 // writeTo writes the message to w and returns the bytes written.
 func (m content) writeTo(w io.Writer) (int64, error) {
-	if m.data != nil {
+	switch {
+	case m.data != nil:
 		n, err := w.Write(m.data)
 		return int64(n), err
-	}
-
-	if m.r != nil {
+	case m.r != nil:
 		return io.Copy(w, m.r) // the content implements io.ReaderFrom, no buffer is allocated
+	default:
+		// The content implements io.StringWriter, []byte(m.str) would copy the whole message.
+		n, err := io.WriteString(w, m.str)
+		return int64(n), err
 	}
-
-	// []byte(m.str), also by io.WriteString, would copy the whole message.
-	buf := getCopyBuffer()
-	defer copyBuffers.Put(buf)
-	var written int64
-	for s := m.str; len(s) > 0; {
-		n := copy(*buf, s)
-		k, err := w.Write((*buf)[:n])
-		written += int64(k)
-		if err != nil {
-			return written, err
-		}
-		s = s[n:]
-	}
-	return written, nil
-}
-
-// copyBuffers holds the buffers to write a string message without copying it at once.
-var copyBuffers sync.Pool
-
-func getCopyBuffer() *[]byte {
-	if b, ok := copyBuffers.Get().(*[]byte); ok {
-		return b
-	}
-	b := make([]byte, 32*1024)
-	return &b
 }

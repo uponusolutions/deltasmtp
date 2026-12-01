@@ -47,6 +47,13 @@ func (c *Client) Extension(ext string) (param string, ok bool) {
 	return param, ok
 }
 
+// hasExt reports whether the server supports the extension name, given in
+// upper case.
+func (c *Client) hasExt(name string) bool {
+	_, ok := c.session.ext[name]
+	return ok
+}
+
 // SupportsAuth checks whether an authentication mechanism is supported.
 func (c *Client) SupportsAuth(mech string) bool {
 	mechs, ok := c.session.ext["AUTH"]
