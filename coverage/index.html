@@ -1648,9 +1648,9 @@ var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {
         <span class="cov3" title="15">if b, ok := copyBuffers.Get().(*[]byte); ok </span>{
-                <span class="cov3" title="8">return b
+                <span class="cov2" title="6">return b
 </span>        }
-        <span class="cov2" title="7">b := make([]byte, 32&lt;&lt;10)
+        <span class="cov3" title="9">b := make([]byte, 32&lt;&lt;10)
         return &amp;b</span>
 }
 
@@ -1658,9 +1658,9 @@ func getCopyBuffer() *[]byte {
 // or a new one. A pooled buffer that is too small is left to the GC.
 func getChunkingBuffer(size int) *[]byte {
         <span class="cov3" title="17">if b, ok := chunkingBuffers.Get().(*[]byte); ok &amp;&amp; cap(*b) &gt;= size </span>{
-                <span class="cov3" title="13">return b
+                <span class="cov3" title="10">return b
 </span>        }
-        <span class="cov2" title="4">b := make([]byte, size)
+        <span class="cov2" title="7">b := make([]byte, size)
         return &amp;b</span>
 }
 
@@ -2558,13 +2558,13 @@ func (r *Renewer) Reset() { <span class="cov6" title="5710">r.next = time.Time{}
 
 // Set renews the read and write deadline of conn.
 func (r *Renewer) Set(conn net.Conn, timeout time.Duration) {
-        <span class="cov10" title="1185083">if timeout &lt;= 0 </span>{
+        <span class="cov10" title="1185768">if timeout &lt;= 0 </span>{
                 <span class="cov3" title="38">_ = conn.SetDeadline(time.Time{})
                 return
 </span>        }
-        <span class="cov9" title="1185045">now := time.Now()
+        <span class="cov9" title="1185730">now := time.Now()
         if now.Before(r.next) </span>{
-                <span class="cov9" title="1176606">return
+                <span class="cov9" title="1177291">return
 </span>        }
         <span class="cov6" title="8439">r.next = now.Add(timeout / 4)
         _ = conn.SetDeadline(now.Add(timeout + timeout/4))</span>
@@ -2602,16 +2602,16 @@ func CutPrefixFold(s, prefix string) (string, bool) {
 // Cmd parses a line and returns the command, argument or an error.
 // Command is converted to upper case.
 func Cmd(line string) (cmd string, arg string, err error) {
-        <span class="cov8" title="322647">line = strings.TrimRight(line, "\r\n")
+        <span class="cov8" title="322989">line = strings.TrimRight(line, "\r\n")
 </span>
-        <span class="cov8" title="322647">l := len(line)
+        <span class="cov8" title="322989">l := len(line)
         switch </span>{
         case l == 0:
                 <span class="cov1" title="1">return "", "", nil</span>
         case l &lt; 4:
                 <span class="cov1" title="3">return "", "", fmt.Errorf("command too short: %q", line)</span>
         case l == 4:
-                <span class="cov7" title="65457">return strings.ToUpper(line), "", nil</span>
+                <span class="cov7" title="65799">return strings.ToUpper(line), "", nil</span>
         case l == 5:
                 // Too long to be only command, too short to have args
                 <span class="cov1" title="2">return "", "", fmt.Errorf("mangled command: %q", line)</span>
@@ -3182,14 +3182,14 @@ func (d *Bdat) Reset(size int64, last bool, maxMessageBytes int64, input io.Read
 // backend reading on after an error (e.g. a malformed BDAT command, RSET or
 // QUIT instead of the next chunk) can't mistake it for the end of the message.
 func (d *Bdat) Read(b []byte) (int, error) {
-        <span class="cov10" title="337632">if d.err != nil </span>{
+        <span class="cov10" title="337696">if d.err != nil </span>{
                 <span class="cov3" title="32">return 0, d.err
 </span>        }
-        <span class="cov9" title="337600">n, err := d.read(b)
+        <span class="cov9" title="337664">n, err := d.read(b)
         if err != nil &amp;&amp; err != io.EOF </span>{ //nolint:errorlint // read returns io.EOF itself, unwrapped
                 <span class="cov3" title="43">d.err = err
 </span>        }
-        <span class="cov9" title="337600">return n, err</span>
+        <span class="cov9" title="337664">return n, err</span>
 }
 
 // Err returns the sticky error of Read, nil if there was none (io.EOF isn't
@@ -3199,7 +3199,7 @@ func (d *Bdat) Err() error {
 </span>}
 
 func (d *Bdat) read(b []byte) (int, error) {
-        <span class="cov9" title="337600">for d.size == 0 </span>{ // the next chunk, an empty one (BDAT 0) is skipped
+        <span class="cov9" title="337664">for d.size == 0 </span>{ // the next chunk, an empty one (BDAT 0) is skipped
                 <span class="cov5" title="998">if d.last </span>{
                         <span class="cov5" title="953">return 0, io.EOF
 </span>                }
@@ -3227,20 +3227,20 @@ func (d *Bdat) read(b []byte) (int, error) {
                 }
         }
 
-        <span class="cov9" title="336621">if d.maxMessageBytes &gt; 0 &amp;&amp; d.bytesReceived+d.size &gt; d.maxMessageBytes </span>{
+        <span class="cov9" title="336685">if d.maxMessageBytes &gt; 0 &amp;&amp; d.bytesReceived+d.size &gt; d.maxMessageBytes </span>{
                 <span class="cov2" title="11">return 0, deltasmtp.ErrDataTooLarge
 </span>        }
 
         // Never read beyond the chunk, without an io.LimitReader per chunk.
-        <span class="cov9" title="336610">if int64(len(b)) &gt; d.size </span>{
+        <span class="cov9" title="336674">if int64(len(b)) &gt; d.size </span>{
                 <span class="cov5" title="543">b = b[:d.size]
 </span>        }
 
-        <span class="cov9" title="336610">n, err := d.input.Read(b)
+        <span class="cov9" title="336674">n, err := d.input.Read(b)
         d.bytesReceived += int64(n)
         d.size -= int64(n)
 </span>
-        <span class="cov9" title="336610">if errors.Is(err, io.EOF) </span>{
+        <span class="cov9" title="336674">if errors.Is(err, io.EOF) </span>{
                 <span class="cov1" title="4">if d.size == 0 &amp;&amp; d.last </span>{
                         // The last chunk is complete, e.g. a TLS close_notify right after it.
                         <span class="cov1" title="1">return n, nil
@@ -3249,7 +3249,7 @@ func (d *Bdat) read(b []byte) (int, error) {
                 <span class="cov1" title="3">err = io.ErrUnexpectedEOF</span>
         }
 
-        <span class="cov9" title="336609">return n, err</span>
+        <span class="cov9" title="336673">return n, err</span>
 }
 
 // skipChunk skips the chunk of a BDAT command rejected with err (see BdatArg)
@@ -3328,36 +3328,36 @@ const (
 //
 //nolint:revive // cognitive-complexity: a single state machine loop keeps the hot path fast.
 func (r *Dot) Read(b []byte) (int, error) {
-        <span class="cov10" title="660812">if r.state == stateEOF </span>{
+        <span class="cov10" title="660893">if r.state == stateEOF </span>{
                 <span class="cov8" title="34330">return 0, io.EOF
 </span>        }
-        <span class="cov9" title="626482">if r.err != nil </span>{
+        <span class="cov9" title="626563">if r.err != nil </span>{
                 <span class="cov2" title="10">return 0, r.err
 </span>        }
-        <span class="cov9" title="626472">if len(b) == 0 </span>{
+        <span class="cov9" title="626553">if len(b) == 0 </span>{
                 // io.Reader allows reading nothing, the states below write to b[0].
                 <span class="cov1" title="3">return 0, nil
 </span>        }
 
-        <span class="cov9" title="626469">if r.limited </span>{
-                <span class="cov9" title="344259">if r.n &lt;= 0 </span>{
+        <span class="cov9" title="626550">if r.limited </span>{
+                <span class="cov9" title="344340">if r.n &lt;= 0 </span>{
                         <span class="cov2" title="13">r.err = deltasmtp.ErrDataTooLarge // sticky, see Err
                         return 0, r.err
 </span>                }
 
-                <span class="cov9" title="344246">if int64(len(b)) &gt; r.n </span>{
-                        <span class="cov3" title="26">b = b[0:r.n]
+                <span class="cov9" title="344327">if int64(len(b)) &gt; r.n </span>{
+                        <span class="cov3" title="27">b = b[0:r.n]
 </span>                }
         }
 
-        <span class="cov9" title="626456">var n int       // Data written to b.
+        <span class="cov9" title="626537">var n int       // Data written to b.
         var skipped int // How many.
 </span>
-        <span class="cov9" title="626456">c, err := r.peek(len(b))
+        <span class="cov9" title="626537">c, err := r.peek(len(b))
 </span>
         // To reach this state it is necessary that 5 bytes are still in the buffer ready to be consumed.
         // So there shouldn't be a case where err happens and there aren't 5 bytes in c at this point.
-        <span class="cov9" title="626456">switch r.state </span>{
+        <span class="cov9" title="626537">switch r.state </span>{
         case stateCR:
                 // write \n
                 <span class="cov6" title="1788">b[0] = '\n'
@@ -3398,33 +3398,33 @@ func (r *Dot) Read(b []byte) (int, error) {
                         c = c[1:]</span>
                 }
                 <span class="cov8" title="43661">r.state = stateLine</span>
-        default:<span class="cov9" title="580602"></span>
+        default:<span class="cov9" title="580683"></span>
         }
 
-        <span class="cov9" title="624808">for </span>{
-                <span class="cov9" title="638130">i := bytes.Index(c, crlfdot)
+        <span class="cov9" title="624889">for </span>{
+                <span class="cov9" title="638211">i := bytes.Index(c, crlfdot)
 </span>
                 // No full \r\n. found.
-                <span class="cov9" title="638130">if i == -1 </span>{
-                        <span class="cov9" title="580503">l := len(c)
+                <span class="cov9" title="638211">if i == -1 </span>{
+                        <span class="cov9" title="580585">l := len(c)
 </span>
-                        <span class="cov9" title="580503">if l &gt; 1 &amp;&amp; c[l-2] == '\r' &amp;&amp; c[l-1] == '\n' &amp;&amp; err == nil </span>{
+                        <span class="cov9" title="580585">if l &gt; 1 &amp;&amp; c[l-2] == '\r' &amp;&amp; c[l-1] == '\n' &amp;&amp; err == nil </span>{
                                 // Ends with \r\n, write everything before.
-                                <span class="cov8" title="47852">n += copy(b, c[:l-2])
-</span>                        } else <span class="cov9" title="532651">if l &gt; 0 &amp;&amp; c[l-1] == '\r' &amp;&amp; err == nil </span>{
+                                <span class="cov8" title="48811">n += copy(b, c[:l-2])
+</span>                        } else <span class="cov9" title="531774">if l &gt; 0 &amp;&amp; c[l-1] == '\r' &amp;&amp; err == nil </span>{
                                 // Ends with \r, write everything before.
-                                <span class="cov8" title="44011">n += copy(b, c[:l-1])
+                                <span class="cov8" title="43482">n += copy(b, c[:l-1])
 </span>                        } else {
-                                <span class="cov9" title="488640">n += copy(b, c)
+                                <span class="cov9" title="488292">n += copy(b, c)
 </span>                        }
 
-                        <span class="cov9" title="580503">break</span>
+                        <span class="cov9" title="580585">break</span>
                 }
 
                 // i is \r, \n.\r\n needs to be accessible. Not at the end of the
                 // input with a stuffed line: decoded below.
-                <span class="cov8" title="57627">if len(c)-1 &lt; i+4 &amp;&amp; (err == nil || incompleteEnd(c[i+3:])) </span>{
-                        <span class="cov7" title="9922">if err != nil </span>{
+                <span class="cov8" title="57626">if len(c)-1 &lt; i+4 &amp;&amp; (err == nil || incompleteEnd(c[i+3:])) </span>{
+                        <span class="cov7" title="9921">if err != nil </span>{
                                 <span class="cov4" title="120">n += copy(b, c[:i+2])
                                 if len(b) &gt;= len(c[:i+2]) </span>{
                                         <span class="cov4" title="99">skipped = len(c) - (i + 2)
@@ -3432,13 +3432,13 @@ func (r *Dot) Read(b []byte) (int, error) {
                                         <span class="cov2" title="15">r.state = stateCR // Next time we want to write '\n'.
                                         skipped--         // Prevent \r from being discarded
 </span>                                }
-                        } else <span class="cov7" title="9802">if i &gt; 0 </span>{
+                        } else <span class="cov7" title="9801">if i &gt; 0 </span>{
                                 // Not enough bytes to check for \r\n.\r\n,
                                 // write everything before
-                                <span class="cov7" title="9553">n += copy(b, c[:i])
+                                <span class="cov7" title="9552">n += copy(b, c[:i])
 </span>                        }
 
-                        <span class="cov7" title="9922">break</span>
+                        <span class="cov7" title="9921">break</span>
                 }
 
                 <span class="cov8" title="47705">p := copy(b, c[:i+2])
@@ -3466,7 +3466,7 @@ func (r *Dot) Read(b []byte) (int, error) {
                 c = c[i+3:]</span>
         }
 
-        <span class="cov9" title="624808">return r.finalize(n, skipped, err)</span>
+        <span class="cov9" title="624889">return r.finalize(n, skipped, err)</span>
 }
 
 // incompleteEnd reports whether rest, what the input ended with after a dot
@@ -3479,15 +3479,15 @@ func incompleteEnd(rest []byte) bool {
 func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
         // n + skipped is never more than what was peeked,
         // so it is guaranteed to work
-        <span class="cov9" title="626456">_, _ = r.r.Discard(n + skipped)
+        <span class="cov9" title="626537">_, _ = r.r.Discard(n + skipped)
 </span>
-        <span class="cov9" title="626456">if r.limited </span>{
-                <span class="cov9" title="344246">r.n -= int64(n)
+        <span class="cov9" title="626537">if r.limited </span>{
+                <span class="cov9" title="344327">r.n -= int64(n)
 </span>        }
 
         // as long as something was written, we do not propagate the err if any
-        <span class="cov9" title="626456">if n &gt; 0 </span>{
-                <span class="cov9" title="615990">return n, nil
+        <span class="cov9" title="626537">if n &gt; 0 </span>{
+                <span class="cov9" title="616071">return n, nil
 </span>        }
 
         <span class="cov7" title="10466">if errors.Is(err, io.EOF) &amp;&amp; r.state != stateEOF </span>{
@@ -3510,7 +3510,7 @@ func (r *Dot) Err() error {
 </span>}
 
 func (r *Dot) peek(blen int) ([]byte, error) {
-        <span class="cov9" title="626456">minimumPeek := 5
+        <span class="cov9" title="626537">minimumPeek := 5
         if r.state == stateBegin </span>{
                 <span class="cov8" title="44066">minimumPeek = 3
 </span>        }
@@ -3518,11 +3518,11 @@ func (r *Dot) peek(blen int) ([]byte, error) {
         // IMPORTANT: We cannot wait on read,
         // because no EOL returns. So we call peek with minimumPeek to fill the buffer probably with more
         // to get as much data as possible in the second peek.
-        <span class="cov9" title="626456">if r.r.Buffered() &lt; minimumPeek </span>{
-                <span class="cov9" title="290362">_, _ = r.r.Peek(minimumPeek)
+        <span class="cov9" title="626537">if r.r.Buffered() &lt; minimumPeek </span>{
+                <span class="cov9" title="290459">_, _ = r.r.Peek(minimumPeek)
 </span>        }
         // min 5, max buffer size, default len(b)
-        <span class="cov9" title="626456">return r.r.Peek(max(min(blen, r.r.Buffered()), minimumPeek))</span>
+        <span class="cov9" title="626537">return r.r.Peek(max(min(blen, r.r.Buffered()), minimumPeek))</span>
 }
 </pre>
 		
@@ -3561,11 +3561,11 @@ func NewReceiver(
         maxResponseLines int,
 ) *Receiver {
         // No cmp.Or, it pushes NewReceiver over the inlining budget.
-        <span class="cov6" title="3523">if readerSize == 0 </span>{
+        <span class="cov6" title="3528">if readerSize == 0 </span>{
                 <span class="cov0" title="0">readerSize = 4096 // default
 </span>        }
 
-        <span class="cov6" title="3523">return &amp;Receiver{
+        <span class="cov6" title="3528">return &amp;Receiver{
                 Reader:             bufio.NewReaderSize(conn, readerSize),
                 maxLineLength:      maxLineLength,
                 maxResponseLines:   maxResponseLines,
@@ -3576,7 +3576,7 @@ func NewReceiver(
 // Reset discards all state and switches to reading from conn, e.g. after a reconnect.
 // It also clears an exceeded line length, which otherwise blocks all further reads.
 func (t *Receiver) Reset(conn io.Reader) {
-        <span class="cov6" title="6128">t.Reader.Reset(conn)
+        <span class="cov6" title="6124">t.Reader.Reset(conn)
         t.lineLengthExceeded = false
 </span>}
 
@@ -3799,25 +3799,25 @@ func IsCodeUnexpected(code int, expectCode int) bool {
 // returned bytes are only valid until the next read.
 func (t *Receiver) ReadFullLineBytes() ([]byte, error) {
         // If the line limit was exceeded once, the connection shouldn't be used anymore.
-        <span class="cov9" title="607904">if t.lineLengthExceeded </span>{
+        <span class="cov9" title="608247">if t.lineLengthExceeded </span>{
                 <span class="cov1" title="1">return nil, deltasmtp.ErrTooLongLine
 </span>        }
 
-        <span class="cov9" title="607903">var line []byte
+        <span class="cov9" title="608246">var line []byte
         for </span>{
-                <span class="cov9" title="611971">l, more, err := t.ReadLine()
+                <span class="cov9" title="612314">l, more, err := t.ReadLine()
                 if err != nil </span>{
-                        <span class="cov6" title="2430">return nil, err
+                        <span class="cov6" title="2431">return nil, err
 </span>                }
 
-                <span class="cov9" title="609541">if t.maxLineLength &gt; 0 &amp;&amp; len(l)+len(line) &gt; t.maxLineLength </span>{
+                <span class="cov9" title="609883">if t.maxLineLength &gt; 0 &amp;&amp; len(l)+len(line) &gt; t.maxLineLength </span>{
                         <span class="cov3" title="25">t.lineLengthExceeded = true
                         return nil, deltasmtp.ErrTooLongLine
 </span>                }
 
                 // Avoid the copy if the first call produced a full line.
-                <span class="cov9" title="609516">if line == nil &amp;&amp; !more </span>{
-                        <span class="cov9" title="603410">return l, nil
+                <span class="cov9" title="609858">if line == nil &amp;&amp; !more </span>{
+                        <span class="cov9" title="603752">return l, nil
 </span>                }
                 <span class="cov6" title="6106">line = append(line, l...)
                 if !more </span>{
@@ -4383,9 +4383,9 @@ func NewSender(
         conn io.Writer,
         writerSize int,
 ) *Sender {
-        <span class="cov10" title="3505">writerSize = cmp.Or(writerSize, 4096) // default
+        <span class="cov10" title="3510">writerSize = cmp.Or(writerSize, 4096) // default
 </span>
-        <span class="cov10" title="3505">return &amp;Sender{
+        <span class="cov10" title="3510">return &amp;Sender{
                 Writer: bufio.NewWriterSize(conn, writerSize),
 </span>        }
 }
@@ -4675,9 +4675,9 @@ var copyBuffers sync.Pool
 
 func getCopyBuffer() *[]byte {
         <span class="cov9" title="1811">if b, ok := copyBuffers.Get().(*[]byte); ok </span>{
-                <span class="cov9" title="1800">return b
+                <span class="cov9" title="1799">return b
 </span>        }
-        <span class="cov3" title="11">b := make([]byte, 32*1024)
+        <span class="cov3" title="12">b := make([]byte, 32*1024)
         return &amp;b</span>
 }
 </pre>
@@ -6334,17 +6334,19 @@ import (
 )
 
 // BaseSession implements the methods of Session which most backends don't need,
-// embed it and implement the rest, at least Data:
+// embed it and implement the rest, at least Rcpt and Data:
 //
 //        type mySession struct{ server.BaseSession }
 //
+//        func (s *mySession) Rcpt(ctx context.Context, to string, opts *deltasmtp.RcptOptions) error { ... }
 //        func (s *mySession) Data(ctx context.Context, env *server.Envelope, r func() io.Reader) (string, error) { ... }
 //
-// It has no Data on purpose, so a session which forgets it doesn't compile instead of
+// Rcpt and Data decide what the server accepts, so they have no default on purpose: a
+// session which forgets one doesn't compile, instead of accepting every recipient or
 // silently dropping every message.
 //
-// Its methods accept everything: MAIL and RCPT succeed and Reset keeps the context.
-// Override a method to change that. The optional interfaces (LoggerSession,
+// Its methods do nothing: Mail accepts every sender, Reset keeps the context and Close
+// does nothing. Override a method to change that. The optional interfaces (LoggerSession,
 // VerifySession, AuthSession and STARTTLSSession) are not implemented, so the
 // server uses their defaults unless the session implements them itself.
 //
@@ -6362,9 +6364,6 @@ func (BaseSession) Close(context.Context, error) {<span class="cov8" title="85">
 
 // Mail accepts every sender.
 func (BaseSession) Mail(context.Context, string, *deltasmtp.MailOptions) error { <span class="cov2" title="2">return nil }</span>
-
-// Rcpt accepts every recipient.
-func (BaseSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { <span class="cov2" title="2">return nil }</span>
 </pre>
 		
 		<pre class="file" id="file32" style="display: none">package server
@@ -6486,12 +6485,12 @@ func (c *Conn) run() error {
         c.writeStatus(c.server.greeting)
 </span>
         <span class="cov6" title="2968">for </span>{
-                <span class="cov9" title="325046">c.renewDeadline()
+                <span class="cov9" title="325389">c.renewDeadline()
                 cmd, arg, err := c.nextCommand()
                 if err == nil </span>{
-                        <span class="cov9" title="322605">err = c.handle(cmd, arg)
+                        <span class="cov9" title="322947">err = c.handle(cmd, arg)
 </span>                }
-                <span class="cov9" title="325045">afterRejectedBdat := c.bdatRejected &amp;&amp; cmd == "BDAT"
+                <span class="cov9" title="325388">afterRejectedBdat := c.bdatRejected &amp;&amp; cmd == "BDAT"
                 c.bdatRejected = false
                 if err != nil </span>{
                         <span class="cov7" title="28342">if err = c.reject(cmd, err, afterRejectedBdat); err != nil </span>{
@@ -6536,11 +6535,11 @@ func (c *Conn) reject(cmd string, err error, afterRejectedBdat bool) error {
 // The command is always returned upper case. A line that isn't a command is
 // rejected with ErrBadSyntax, the session goes on.
 func (c *Conn) nextCommand() (cmd string, arg string, err error) {
-        <span class="cov9" title="325071">b, err := c.receiver.ReadFullLineBytes()
+        <span class="cov9" title="325414">b, err := c.receiver.ReadFullLineBytes()
         if err != nil </span>{
-                <span class="cov6" title="2437">return "", "", err
+                <span class="cov6" title="2438">return "", "", err
 </span>        }
-        <span class="cov9" title="322634">line := c.commandLine(b)
+        <span class="cov9" title="322976">line := c.commandLine(b)
         cmd, arg, err = parse.Cmd(line)
         if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) </span>{
                 <span class="cov2" title="5">if cmd == "AUTH" </span>{
@@ -6550,10 +6549,10 @@ func (c *Conn) nextCommand() (cmd string, arg string, err error) {
 </span>                }
                 <span class="cov2" title="5">logger.LogAttrs(c.ctx, slog.LevelDebug, "read", slog.String("line", line))</span>
         }
-        <span class="cov9" title="322634">if err != nil </span>{
+        <span class="cov9" title="322976">if err != nil </span>{
                 <span class="cov2" title="5">return "", "", deltasmtp.ErrBadSyntax
 </span>        }
-        <span class="cov9" title="322629">return cmd, arg, nil</span>
+        <span class="cov9" title="322971">return cmd, arg, nil</span>
 }
 
 // commandLine returns the command line b as a string. A string is only
@@ -6562,13 +6561,13 @@ func (c *Conn) nextCommand() (cmd string, arg string, err error) {
 // is the same (comparing string(b) doesn't allocate). Other lines aren't kept,
 // e.g. an AUTH line with credentials.
 func (c *Conn) commandLine(b []byte) string {
-        <span class="cov9" title="322634">switch string(b) </span>{
+        <span class="cov9" title="322976">switch string(b) </span>{
         case "DATA":
                 <span class="cov5" title="517">return "DATA"</span>
         case "RSET":
                 <span class="cov3" title="44">return "RSET"</span>
         case "NOOP":
-                <span class="cov8" title="64402">return "NOOP"</span>
+                <span class="cov8" title="64744">return "NOOP"</span>
         case "QUIT":
                 <span class="cov5" title="489">return "QUIT"</span>
         case c.bdatLine:
@@ -6585,13 +6584,13 @@ func (c *Conn) commandLine(b []byte) string {
 // Commands are dispatched to the appropriate handler functions.
 func (c *Conn) handle(cmd string, arg string) error {
         // allowed in every state
-        <span class="cov9" title="322605">switch cmd </span>{
+        <span class="cov9" title="322947">switch cmd </span>{
         case "":
                 <span class="cov0" title="0">return deltasmtp.ErrBadSyntax</span>
         case "HELO", "EHLO":
                 <span class="cov5" title="783">return c.handleGreet(cmd == "EHLO", arg)</span>
         case "NOOP":
-                <span class="cov8" title="64402">return c.reply(deltasmtp.Noop)</span>
+                <span class="cov8" title="64744">return c.reply(deltasmtp.Noop)</span>
         case "VRFY":
                 <span class="cov3" title="33">return c.handleVrfy(arg)</span>
         case "QUIT":
@@ -6820,26 +6819,26 @@ func closeReply(err error) (*deltasmtp.Status, slog.Level, error) {
 
 func (c *Conn) logger() *slog.Logger {
         // The session is nil if it couldn't be created or is already closed.
-        <span class="cov9" title="657419">if s, ok := c.session.(LoggerSession); ok </span>{
+        <span class="cov9" title="658103">if s, ok := c.session.(LoggerSession); ok </span>{
                 <span class="cov0" title="0">if logger := s.Logger(c.ctx); logger != nil </span>{
                         <span class="cov0" title="0">return logger
 </span>                }
         }
-        <span class="cov9" title="657419">return c.server.logger</span>
+        <span class="cov9" title="658103">return c.server.logger</span>
 }
 
 // reply writes the positive reply to a command with a fresh deadline, e.g.
 // after a DATA or BDAT transfer, and returns nil.
 func (c *Conn) reply(status *deltasmtp.Status) error {
-        <span class="cov8" title="91713">c.renewDeadline()
+        <span class="cov8" title="92055">c.renewDeadline()
         c.writeStatus(status)
         return nil
 </span>}
 
 func (c *Conn) writeStatus(status *deltasmtp.Status) {
-        <span class="cov8" title="95997">c.logger().LogAttrs(c.ctx, slog.LevelDebug, "write status", slog.Any("status", status))
+        <span class="cov8" title="96339">c.logger().LogAttrs(c.ctx, slog.LevelDebug, "write status", slog.Any("status", status))
 </span>
-        <span class="cov8" title="95997">_, err := status.WriteTo(c.sender)
+        <span class="cov8" title="96339">_, err := status.WriteTo(c.sender)
         c.flushReply(err)
 </span>}
 
@@ -6870,14 +6869,14 @@ func (c *Conn) writeOK(text ...string) {
 func (c *Conn) flushReply(err error) {
         // PIPELINING (RFC 2920): if the next command is buffered already, the client
         // doesn't wait for this reply, it is sent with the reply to a later command.
-        <span class="cov9" title="326267">if err == nil &amp;&amp; c.receiver.Buffered() == 0 </span>{
-                <span class="cov7" title="9662">err = c.sender.Flush()
+        <span class="cov9" title="326609">if err == nil &amp;&amp; c.receiver.Buffered() == 0 </span>{
+                <span class="cov7" title="9664">err = c.sender.Flush()
 </span>        }
 
         // A failed write (e.g. write timeout) loses the reply, the session can't go on.
         // Closing the connection makes the next read fail and ends the session.
-        <span class="cov9" title="326267">if err != nil </span>{
-                <span class="cov6" title="3311">_ = c.conn.Close()
+        <span class="cov9" title="326609">if err != nil </span>{
+                <span class="cov6" title="2830">_ = c.conn.Close()
 </span>        }
 }
 
@@ -6902,7 +6901,7 @@ func rejection(err error) (*deltasmtp.StatusError, bool) {
 // a zero timeout means no deadline. It is called before a command line is read
 // and covers the reply to the command as well.
 func (c *Conn) renewDeadline() {
-        <span class="cov9" title="656058">c.deadline.Set(c.conn, c.server.commandTimeout)
+        <span class="cov9" title="656743">c.deadline.Set(c.conn, c.server.commandTimeout)
 </span>}
 
 // setDataDeadline sets the read and write deadline for a whole DATA or BDAT
@@ -7906,11 +7905,11 @@ func (c *Conn) handleStartTLS() error {
 </span>
         <span class="cov9" title="107">if err := c.handshake(tlsConn); err != nil </span>{
                 // err is not a smtp error and will terminate the connection
-                <span class="cov3" title="4">return err
+                <span class="cov3" title="3">return err
 </span>        }
 
         // Under the lock: Server.Close reads it from another goroutine.
-        <span class="cov9" title="103">c.server.locker.Lock()
+        <span class="cov9" title="104">c.server.locker.Lock()
         c.conn = tlsConn
         c.server.locker.Unlock()
         c.receiver.Reset(tlsConn)
@@ -7919,10 +7918,10 @@ func (c *Conn) handleStartTLS() error {
         // from the client, such as the argument to the EHLO command, which was
         // not obtained from the TLS negotiation itself. This also revokes the
         // authentication.
-        <span class="cov9" title="103">c.client = clientState{}
+        <span class="cov9" title="104">c.client = clientState{}
         c.state = stateUpgrade // like stateInit, but EHLO resets the session
 </span>
-        <span class="cov9" title="103">return nil</span>
+        <span class="cov9" title="104">return nil</span>
 }
 
 // handshake runs the TLS handshake within the TLS handshake timeout,
@@ -8487,7 +8486,7 @@ func (s *Server) unregister(c *Conn, ip string) {
         delete(s.conns, c)
         if ip != "" </span>{
                 <span class="cov8" title="950">if s.connsByIP[ip]--; s.connsByIP[ip] &lt;= 0 </span>{
-                        <span class="cov8" title="747">delete(s.connsByIP, ip)
+                        <span class="cov8" title="744">delete(s.connsByIP, ip)
 </span>                }
         }
         <span class="cov9" title="2977">s.locker.Unlock()
@@ -8543,20 +8542,20 @@ func (c *Conn) serve() {
 // closed one if possible.
 func (s *Server) newSender(conn net.Conn) *smtpwriter.Sender {
         <span class="cov9" title="2977">if sender, ok := s.senders.Get().(*smtpwriter.Sender); ok </span>{
-                <span class="cov7" title="444">sender.Reset(conn)
+                <span class="cov7" title="439">sender.Reset(conn)
                 return sender
 </span>        }
-        <span class="cov9" title="2533">return smtpwriter.NewSender(conn, s.writerSize)</span>
+        <span class="cov9" title="2538">return smtpwriter.NewSender(conn, s.writerSize)</span>
 }
 
 // newReceiver returns the reader of a new connection, with the buffer of a
 // closed one if possible.
 func (s *Server) newReceiver(conn net.Conn) *smtpreader.Receiver {
         <span class="cov9" title="2977">if receiver, ok := s.receivers.Get().(*smtpreader.Receiver); ok </span>{
-                <span class="cov7" title="444">receiver.Reset(conn)
+                <span class="cov7" title="439">receiver.Reset(conn)
                 return receiver
 </span>        }
-        <span class="cov9" title="2533">return smtpreader.NewReceiver(conn, s.readerSize, s.maxLineLength, 0)</span>
+        <span class="cov9" title="2538">return smtpreader.NewReceiver(conn, s.readerSize, s.maxLineLength, 0)</span>
 }
 
 // releaseBuffers returns the buffers of the closed connection c for reuse.
@@ -8617,7 +8616,7 @@ func (s *Server) Close() error {
         s.closing = true
         conns := make([]net.Conn, 0, len(s.conns))
         for conn := range s.conns </span>{
-                <span class="cov7" title="375">conns = append(conns, conn.conn)
+                <span class="cov7" title="416">conns = append(conns, conn.conn)
 </span>        }
         <span class="cov8" title="1312">s.locker.Unlock()
 </span>
@@ -8625,10 +8624,10 @@ func (s *Server) Close() error {
         // tls.Conn sends a close_notify alert, which blocks up to 5 seconds if the
         // client stopped reading. A STARTTLS after the copy wraps the closed connection.
         <span class="cov8" title="1312">for _, nc := range conns </span>{
-                <span class="cov7" title="375">if tc, ok := nc.(*tls.Conn); ok </span>{
-                        <span class="cov4" title="21">nc = tc.NetConn()
+                <span class="cov7" title="416">if tc, ok := nc.(*tls.Conn); ok </span>{
+                        <span class="cov4" title="23">nc = tc.NetConn()
 </span>                }
-                <span class="cov7" title="375">_ = nc.Close()</span>
+                <span class="cov7" title="416">_ = nc.Close()</span>
         }
 
         <span class="cov8" title="1312">return err</span>
@@ -8646,20 +8645,20 @@ func (s *Server) Close() error {
 func (s *Server) Shutdown(ctx context.Context) error {
         <span class="cov8" title="1004">err := s.closeListeners()
         if errors.Is(err, ErrServerClosed) </span>{
-                <span class="cov3" title="8">return err
+                <span class="cov1" title="2">return err
 </span>        }
 
-        <span class="cov8" title="996">connDone := make(chan struct{})
+        <span class="cov8" title="1002">connDone := make(chan struct{})
         go func() </span>{
-                <span class="cov8" title="996">defer close(connDone)
+                <span class="cov8" title="1002">defer close(connDone)
                 s.wg.Wait()
 </span>        }()
 
-        <span class="cov8" title="996">select </span>{
+        <span class="cov8" title="1002">select </span>{
         case &lt;-ctx.Done():
                 <span class="cov1" title="1">return ctx.Err()</span>
         case &lt;-connDone:
-                <span class="cov8" title="995">return err</span>
+                <span class="cov8" title="1001">return err</span>
         }
 }
 
@@ -9135,10 +9134,10 @@ func (enhCode EnhancedCode) String() string {
 
 // appendPart appends the enhanced code and a space to b, nothing for none.
 func (enhCode EnhancedCode) appendPart(b []byte) []byte {
-        <span class="cov9" title="102723">if enhCode == (EnhancedCode{}) </span>{
+        <span class="cov9" title="103065">if enhCode == (EnhancedCode{}) </span>{
                 <span class="cov8" title="34549">return b
 </span>        }
-        <span class="cov8" title="68174">b = strconv.AppendInt(b, int64(enhCode[0]), 10)
+        <span class="cov8" title="68516">b = strconv.AppendInt(b, int64(enhCode[0]), 10)
         b = append(b, '.')
         b = strconv.AppendInt(b, int64(enhCode[1]), 10)
         b = append(b, '.')
@@ -9205,44 +9204,44 @@ func (s *Status) String() string {
 // A CR or LF in a line is written as space, it would end the line and inject
 // a reply (e.g. from a queue id or a backend's text).
 func (s *Status) WriteTo(w io.Writer) (int64, error) {
-        <span class="cov9" title="96102">lines := s.Lines
+        <span class="cov9" title="96444">lines := s.Lines
         if len(lines) == 0 </span>{
                 <span class="cov1" title="1">lines = noLines
 </span>        }
 
-        <span class="cov9" title="96102">var n int64
+        <span class="cov9" title="96444">var n int64
         for i, m := range lines </span>{
-                <span class="cov9" title="101219">var b []byte
+                <span class="cov9" title="101561">var b []byte
                 if ab, ok := w.(interface{ AvailableBuffer() []byte }); ok </span>{
-                        <span class="cov9" title="101216">b = ab.AvailableBuffer()
+                        <span class="cov9" title="101558">b = ab.AvailableBuffer()
 </span>                }
-                <span class="cov9" title="101219">b = strconv.AppendInt(b, int64(s.Code), 10)
+                <span class="cov9" title="101561">b = strconv.AppendInt(b, int64(s.Code), 10)
 </span>                // RFC 5321 permits omitting the space when there is no text, but
                 // RFC 4954 requires it for the 334 challenge and net/textproto
                 // rejects any reply shorter than four bytes. Always emit it.
-                <span class="cov9" title="101219">if i == len(lines)-1 </span>{
-                        <span class="cov9" title="96102">b = append(b, ' ')
+                <span class="cov9" title="101561">if i == len(lines)-1 </span>{
+                        <span class="cov9" title="96444">b = append(b, ' ')
 </span>                } else {
                         <span class="cov7" title="5117">b = append(b, '-')
 </span>                }
-                <span class="cov9" title="101219">b = s.EnhancedCode.appendPart(b)
+                <span class="cov9" title="101561">b = s.EnhancedCode.appendPart(b)
                 b = appendLine(b, m)
                 b = append(b, '\r', '\n')
 </span>
-                <span class="cov9" title="101219">p, err := w.Write(b)
+                <span class="cov9" title="101561">p, err := w.Write(b)
                 n += int64(p)
                 if err != nil </span>{
-                        <span class="cov6" title="3306">return n, err
+                        <span class="cov6" title="2825">return n, err
 </span>                }
         }
 
-        <span class="cov9" title="92796">return n, nil</span>
+        <span class="cov9" title="93619">return n, nil</span>
 }
 
 // appendLine appends line to b with every CR and LF replaced by a space.
 func appendLine(b []byte, line string) []byte {
-        <span class="cov9" title="101219">if !strings.ContainsAny(line, "\r\n") </span>{
-                <span class="cov9" title="101218">return append(b, line...)
+        <span class="cov9" title="101561">if !strings.ContainsAny(line, "\r\n") </span>{
+                <span class="cov9" title="101560">return append(b, line...)
 </span>        }
         <span class="cov1" title="1">for i := range len(line) </span>{
                 <span class="cov3" title="38">if ch := line[i]; ch == '\r' || ch == '\n' </span>{
