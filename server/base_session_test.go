@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/server"
 )
 
@@ -17,8 +18,28 @@ func (baseOnlySession) Data(_ context.Context, _ *server.Envelope, r func() io.R
 	return "", err
 }
 
-// A session embedding BaseSession only has to implement Data.
+func (baseOnlySession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
+
+// A session embedding BaseSession only has to implement Rcpt and Data.
 var _ server.Session = baseOnlySession{}
+
+// Rcpt and Data decide what the server accepts, BaseSession alone isn't a Session: a
+// session which forgets one doesn't compile.
+func TestBaseSessionIsNoSession(t *testing.T) {
+	_, ok := any(server.BaseSession{}).(server.Session)
+	require.False(t, ok)
+	_, ok = any(struct {
+		server.BaseSession
+		onlyData
+	}{}).(server.Session)
+	require.False(t, ok, "Rcpt is missing")
+}
+
+type onlyData struct{}
+
+func (onlyData) Data(context.Context, *server.Envelope, func() io.Reader) (string, error) {
+	return "", nil
+}
 
 func TestBaseSessionDefaults(t *testing.T) {
 	var s server.BaseSession
@@ -28,7 +49,6 @@ func TestBaseSessionDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ctx, got)
 	require.NoError(t, s.Mail(ctx, "a@b", nil))
-	require.NoError(t, s.Rcpt(ctx, "a@b", nil))
 }
 
 // BaseSession implements none of the optional interfaces, so the server
