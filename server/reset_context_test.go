@@ -31,6 +31,8 @@ func (s *resetSession) Mail(ctx context.Context, _ string, _ *deltasmtp.MailOpti
 	return nil
 }
 
+func (*resetSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
+
 func (s *resetSession) Close(ctx context.Context, _ error) { s.closeCtx <- ctx }
 
 func (*resetSession) Data(_ context.Context, _ *server.Envelope, r func() io.Reader) (string, error) {
@@ -105,6 +107,8 @@ func (s *helloSession) Mail(context.Context, string, *deltasmtp.MailOptions) err
 	s.hostname, s.esmtp = s.conn.Hostname(), s.conn.ESMTP()
 	return nil
 }
+
+func (*helloSession) Rcpt(context.Context, string, *deltasmtp.RcptOptions) error { return nil }
 
 func (*helloSession) Data(context.Context, *server.Envelope, func() io.Reader) (string, error) {
 	return "", nil
