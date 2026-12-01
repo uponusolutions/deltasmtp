@@ -8,6 +8,7 @@ race:
 	go test ./benchmark -run '^TestMailerAllocs$$' -count=1
 	cd otelsmtp && go test ./... -race
 	cd examples/otel && go vet ./...
+	cd benchmark/compare && go vet ./...
 
 cover:
 	go test ./... -tags cover -race -coverprofile=coverage.out
