@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/uponusolutions/deltasmtp"
+	"github.com/uponusolutions/deltasmtp/internal/idn"
 	"github.com/uponusolutions/deltasmtp/tester"
 )
 
@@ -238,6 +239,28 @@ func TestClientNegativeDialTimeout(t *testing.T) {
 func TestClientEmptyLocalName(t *testing.T) {
 	c, wrote := fakeClient("250 ok\r\n", WithLocalName(""))
 	require.ErrorContains(t, c.Hello(), "must not be empty")
+	require.Empty(t, wrote.String())
+	require.False(t, c.Connected())
+}
+
+// An internationalized local name is sent as A-labels: the server may not
+// support SMTPUTF8. An invalid one fails Hello, nothing is sent.
+func TestClientIDNLocalName(t *testing.T) {
+	c, wrote := fakeClient("250 ok\r\n", WithLocalName("mail.bücher.de"))
+	require.NoError(t, c.Hello())
+	require.Equal(t, "EHLO mail.xn--bcher-kva.de\r\n", wrote.String())
+
+	// HELO after a server without EHLO gets the A-labels as well.
+	c, wrote = fakeClient("502 no EHLO\r\n250 ok\r\n", WithLocalName("mail.bücher.de"))
+	require.NoError(t, c.Hello())
+	require.Equal(t, "EHLO mail.xn--bcher-kva.de\r\nHELO mail.xn--bcher-kva.de\r\n", wrote.String())
+
+	// A configuration error, not a refusal: a permanent error would bounce mail.
+	c, wrote = fakeClient("250 ok\r\n", WithLocalName("ü-.de"))
+	err := c.Hello()
+	require.ErrorIs(t, err, idn.ErrInvalid)
+	require.NotErrorIs(t, err, ErrRefused)
+	require.True(t, deltasmtp.Failure{Error: err}.Temporary())
 	require.Empty(t, wrote.String())
 	require.False(t, c.Connected())
 }

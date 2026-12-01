@@ -50,8 +50,11 @@ func (c *Conn) handleGreet(esmtp bool, arg string) error {
 		c.client.mechanisms = s.AuthMechanisms(c.ctx)
 	}
 
-	if len(c.client.mechanisms) == 0 && c.server.enforceAuthentication {
-		// without any auth mechanism, no authentication can happen => deadlock
+	// Without any auth mechanism no authentication can happen: a deadlock. Not
+	// checked while STARTTLS is possible (a session may offer mechanisms over
+	// TLS only) and after AUTH.
+	if len(c.client.mechanisms) == 0 && c.state == stateEnforceAuthentication &&
+		(c.isTLS() || c.server.tlsConfig == nil) {
 		return deltasmtp.ErrNoAuthMechanism
 	}
 

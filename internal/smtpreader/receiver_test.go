@@ -274,3 +274,11 @@ func TestReadResponseValidInvalid(t *testing.T) {
 
 	require.NoError(t, reader("251 OK\r\n", &bytes.Buffer{}).ReadResponseValid(25))
 }
+
+// A zero or negative size uses the default of 4 KiB, not bufio's minimum.
+func TestNewReceiverDefaultSize(t *testing.T) {
+	for _, size := range []int{0, -1} {
+		require.Equal(t, 4096, NewReceiver(strings.NewReader(""), size, 0, 0).Size(), size)
+	}
+	require.Equal(t, 100, NewReceiver(strings.NewReader(""), 100, 0, 0).Size())
+}

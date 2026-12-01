@@ -246,7 +246,8 @@ func WithTLSConfig(tlsConfig *tls.Config) Option {
 // WithEnforceSecureConnection rejects all commands except EHLO, HELO, NOOP,
 // VRFY, STARTTLS and QUIT with 530 until the connection is encrypted (implicit
 // TLS or STARTTLS). Exceptions: RSET before EHLO/HELO is accepted like without
-// the option, and a BDAT chunk is read and discarded and rejected with 503.
+// the option, and a BDAT chunk is read and discarded and rejected with 503 (502
+// if CHUNKING is disabled, see WithEnableCHUNKING).
 // Defaults to false.
 func WithEnforceSecureConnection(enforceSecureConnection bool) Option {
 	return func(s *Server) {
@@ -264,8 +265,8 @@ func WithEnforceAuthentication(enforceAuthentication bool) Option {
 }
 
 // WithReaderSize sets the size of the read buffer of every connection,
-// commands and the message are read through it. Defaults to 32 KiB, zero uses
-// 4 KiB.
+// commands and the message are read through it. Defaults to 32 KiB, zero or negative
+// uses 4 KiB.
 //
 // It is allocated for every connection. A larger buffer means fewer reads for
 // a message received with DATA or BDAT.
@@ -276,7 +277,7 @@ func WithReaderSize(readerSize int) Option {
 }
 
 // WithWriterSize sets the size of the write buffer of every connection, the
-// replies are written through it. Defaults to 4 KiB, zero uses 4 KiB.
+// replies are written through it. Defaults to 4 KiB, zero or negative uses 4 KiB.
 func WithWriterSize(writerSize int) Option {
 	return func(s *Server) {
 		s.writerSize = writerSize

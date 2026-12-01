@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -213,4 +214,23 @@ func TestServer_MultiDigitEnhancedCode(t *testing.T) {
 	expect(t, c, scanner, "DATA", "354 ")
 	require.Equal(t, "550-5.7.26 DMARC", send(t, c, scanner, "Hello\r\n."))
 	require.Equal(t, "550 5.7.26 policy", readReply(t, c, scanner))
+}
+
+// A queue id too long for a reply line (512 octets with CRLF, RFC 5321 section
+// 4.5.3.1.5) is cut, not within a UTF-8 character.
+func TestServerLongQueueID(t *testing.T) {
+	for _, tc := range []struct{ id, want string }{
+		{"short", "250 2.0.0 OK: queued as short"},
+		{strings.Repeat("a", 486), "250 2.0.0 OK: queued as " + strings.Repeat("a", 486)},
+		{strings.Repeat("a", 487), "250 2.0.0 OK: queued as " + strings.Repeat("a", 483) + "..."},
+		{strings.Repeat("a", 482) + "äbcd", "250 2.0.0 OK: queued as " + strings.Repeat("a", 482) + "..."},
+	} {
+		_, _, c, scanner := testServerAuthenticated(t, &backend{queueID: tc.id})
+		expect(t, c, scanner, "MAIL FROM:<a@example.com>", "250 ")
+		expect(t, c, scanner, "RCPT TO:<b@example.com>", "250 ")
+		expect(t, c, scanner, "DATA", "354 ")
+		reply := send(t, c, scanner, "Subject: x\r\n\r\nbody\r\n.")
+		require.Equal(t, tc.want, reply)
+		require.LessOrEqual(t, len(reply)+2, 512)
+	}
 }

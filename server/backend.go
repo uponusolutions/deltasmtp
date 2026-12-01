@@ -37,7 +37,11 @@ func (f BackendFunc) NewSession(ctx context.Context, c *Conn) (context.Context, 
 type Session interface {
 	// Discard currently processed message.
 	// Called on RSET, on a repeated EHLO or HELO, after every message (accepted or
-	// rejected) and on the EHLO after a TLS upgrade, which is when upgrade is true.
+	// rejected), when a malformed BDAT fails the transaction and on the EHLO after a
+	// TLS upgrade, which is when upgrade is true: once per upgrade, by a RSET before
+	// that EHLO if there is one. Not called on a repeated EHLO or HELO while an
+	// enforced STARTTLS or AUTH is outstanding (see WithEnforceSecureConnection and
+	// WithEnforceAuthentication): no transaction can have started then.
 	// The returning context replaces the context used in the rest of the session, a nil
 	// context keeps the current one. ctx is the context of the session: it is canceled
 	// when the connection ends and carries the values set by NewSession. To attach values
@@ -86,7 +90,10 @@ type Session interface {
 	// message only after it. Return a *deltasmtp.StatusError without calling r
 	// to reject DATA before the message is sent (RFC 5321 section 4.1.1.4), e.g.
 	// if the client isn't authenticated. A nil error without calling r is
-	// answered with 451 4.3.0 (deltasmtp.ErrDataNotRead).
+	// answered with 451 4.3.0 (deltasmtp.ErrDataNotRead): the client sent no
+	// message. With BDAT the message is sent with the command, there is nothing
+	// to reject before it: a nil error accepts it even if r wasn't called (the
+	// server discards it, e.g. for a backend that drops messages).
 	// The queueid is sent to the client in the reply, it doesn't need to be unique.
 	// A *deltasmtp.StatusError with a negative reply rejects the message with that
 	// reply, any other error closes the connection. With BDAT the reader returns

@@ -2,7 +2,6 @@ package smtpwriter
 
 import (
 	"bufio"
-	"cmp"
 	"io"
 )
 
@@ -16,7 +15,9 @@ func NewSender(
 	conn io.Writer,
 	writerSize int,
 ) *Sender {
-	writerSize = cmp.Or(writerSize, 4096) // default
+	if writerSize <= 0 {
+		writerSize = 4096 // default
+	}
 
 	return &Sender{
 		Writer: bufio.NewWriterSize(conn, writerSize),

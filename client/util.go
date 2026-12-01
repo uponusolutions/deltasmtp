@@ -3,6 +3,8 @@ package client
 import (
 	"strconv"
 	"strings"
+
+	"github.com/uponusolutions/deltasmtp/internal/idn"
 )
 
 // validateLine checks to see if a line has CR or LF.
@@ -179,4 +181,19 @@ func validLimitValue(s string) bool {
 		}
 	}
 	return true
+}
+
+// asciiMailbox returns mailbox with its domain as A-labels unless the command
+// uses SMTPUTF8 (smtputf8): RFC 5321 only allows ASCII domains without it, also
+// if the server supports it (RFC 6531 section 3.2). An ASCII mailbox is
+// returned at once.
+func asciiMailbox(mailbox string, smtputf8 bool) (string, error) {
+	if smtputf8 || idn.IsASCII(mailbox) {
+		return mailbox, nil
+	}
+	ascii, err := idn.Mailbox(mailbox)
+	if err != nil {
+		return "", refusedError("smtp: " + err.Error())
+	}
+	return ascii, nil
 }

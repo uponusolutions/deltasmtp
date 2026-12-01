@@ -32,6 +32,10 @@ var (
 	// is active: the writer is returned by ContentResponse or DataResponse once the
 	// pending responses are read. It isn't a failure, the transaction goes on.
 	ErrContentPending = errors.New("smtp: content pending, the writer follows the pending responses")
+	// ErrDataDiscarded is returned by ClearResponses if the server replied 354
+	// to a pending DATA: it waits for the message, which isn't sent, so the
+	// connection is closed.
+	ErrDataDiscarded = errors.New("smtp: DATA accepted while clearing the responses, the connection is closed")
 	// ErrContentClosed means the content was written or closed after it was closed.
 	ErrContentClosed = smtpwriter.ErrClosed
 	// ErrContentSize means a BDAT message with a known size (Bdat, or Content

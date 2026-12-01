@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -255,6 +256,107 @@ func TestSendReconnectsDroppedConnection(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A connection without a MAIL yet (opened by Connect, or used by a VRFY
+// Verifier) that the server dropped while idle is renewed by the next Send as
+// well, not failed with EOF. A freshly dialed connection failing its first MAIL
+// isn't renewed: the next test.
+func TestSendReconnectsDroppedConnectionWithoutMail(t *testing.T) {
+	for _, mode := range []string{"connect", "vrfy"} {
+		t.Run(mode, func(t *testing.T) {
+			var conns atomic.Int32
+			f := &tester.FakeServer{Handlers: map[string]tester.FakeHandler{
+				"EHLO": func(s *tester.FakeSession, _ string) bool {
+					first := conns.Add(1) == 1
+					s.Reply("250 fake")
+					// With Connect the first connection is dropped after EHLO, without 421.
+					return mode != "connect" || !first
+				},
+				"VRFY": func(s *tester.FakeSession, _ string) bool {
+					s.Reply("252 2.5.0 not verified")
+					return false // dropped after VRFY, without 421
+				},
+			}}
+			m := New(WithServerAddresses(f.Listen(t)), WithSecurity(SecurityPlain))
+			t.Cleanup(func() { _ = m.Terminate() })
+
+			if mode == "connect" {
+				require.NoError(t, m.Connect(t.Context()))
+			} else {
+				v, err := m.Verifier(VerifyVrfy, "")
+				require.NoError(t, err)
+				require.NoError(t, v.Verify(t.Context(), "bob@x.org"))
+				require.NoError(t, v.End())
+			}
+			time.Sleep(10 * time.Millisecond) // the server closed the connection
+
+			res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, ctxTestMsg)
+			require.NoError(t, err)
+			require.Empty(t, res.Failures)
+			require.Len(t, res.Responses, 1)
+			assert.Equal(t, int32(2), conns.Load())
+		})
+	}
+}
+
+// A freshly dialed connection answering 421 to its first MAIL fails the send,
+// it isn't dialed again and again.
+func TestSendFresh421NotRenewed(t *testing.T) {
+	var conns atomic.Int32
+	f := &tester.FakeServer{Handlers: map[string]tester.FakeHandler{
+		"EHLO": func(s *tester.FakeSession, _ string) bool {
+			conns.Add(1)
+			s.Reply("250 fake")
+			return true
+		},
+		"MAIL": func(s *tester.FakeSession, _ string) bool {
+			s.Reply("421 4.7.0 try again later")
+			return false
+		},
+	}}
+	m := New(WithServerAddresses(f.Listen(t)), WithSecurity(SecurityPlain))
+	t.Cleanup(func() { _ = m.Terminate() })
+
+	res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, ctxTestMsg)
+	assert.Equal(t, 421, deltasmtp.StatusCode(err))
+	require.Len(t, res.Failures, 1)
+	assert.Equal(t, int32(1), conns.Load())
+}
+
+// If no server address works, the failure is permanent only if every address
+// failed permanently: a backup rejecting the client (554) mustn't bounce a mail
+// the unreachable primary may take later, in either order.
+func TestConnectFailureClassAcrossAddresses(t *testing.T) {
+	reject := func(s *tester.FakeSession, _ string) bool {
+		s.Reply("554 5.3.2 not accepting mail")
+		return true
+	}
+	rejecting := (&tester.FakeServer{Handlers: map[string]tester.FakeHandler{"EHLO": reject, "HELO": reject}}).Listen(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	closed := l.Addr().String()
+	require.NoError(t, l.Close())
+
+	for _, tc := range []struct {
+		name      string
+		addrs     [][]string
+		permanent bool
+	}{
+		{"unreachable then rejecting", [][]string{{closed}, {rejecting}}, false},
+		{"rejecting then unreachable", [][]string{{rejecting}, {closed}}, false},
+		{"one group", [][]string{{closed, rejecting}}, false},
+		{"all rejecting", [][]string{{rejecting}, {rejecting}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(WithServerAddressesPrio(tc.addrs...), WithSecurity(SecurityPlain))
+			res, err := m.Send(t.Context(), "alice@internal.com", []string{"bob@x.org"}, ctxTestMsg)
+			require.Error(t, err)
+			require.Len(t, res.Failures, 1)
+			assert.Equal(t, tc.permanent, res.Failures[0].Permanent(), res.Failures[0].Error)
+			assert.Equal(t, !tc.permanent, res.Failures[0].Temporary())
+		})
 	}
 }
 

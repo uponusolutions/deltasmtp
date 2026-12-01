@@ -1,7 +1,8 @@
 //go:build !cover
 
-// Server runs a small receiving SMTP server: it accepts mail for one domain and
-// for the postmaster, stores every message as a file (or logs a summary) and
+// Server runs a small receiving SMTP server: it accepts mail for any mailbox of
+// one domain (postmaster@domain included; a bare <Postmaster> is rejected by the
+// server package), stores every message as a file (or logs a summary) and
 // shuts down gracefully on Ctrl+C. With -cert and -key it offers STARTTLS.
 //
 //	go run ./examples/server -domain example.org -dir /tmp/mail
@@ -119,7 +120,7 @@ func (s *session) Close(_ context.Context, err error) {
 var errNoSuchUser = deltasmtp.NewStatus(550, deltasmtp.EnhancedCode{5, 1, 1}, "No such user here").Err()
 
 func (s *session) Rcpt(_ context.Context, to string, _ *deltasmtp.RcptOptions) error {
-	_, domain, _ := strings.Cut(to, "@")
+	_, domain, _ := strings.CutLast(to, "@") // a quoted local part may contain '@'
 	if !strings.EqualFold(domain, s.backend.domain) {
 		return errNoSuchUser
 	}

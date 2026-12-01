@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"crypto/tls"
+	"math"
 
 	"github.com/uponusolutions/deltasmtp/client"
 	"github.com/uponusolutions/deltasmtp/resolve"
@@ -75,10 +76,15 @@ type additionalConfig struct {
 	serverAddressIndex int         // first server address to try
 	saslClient         sasl.Client // support authentication
 	security           Security    // how the connection is secured
-	tlsConfig          *tls.Config
-	maxRecipients      int         // per transaction, if the server doesn't advertise RCPTMAX
-	maxTransactions    int         // per connection, if the server doesn't advertise MAILMAX
-	dns                resolve.DNS // MX lookups of Send and Verify, nil is net.DefaultResolver
+	// Per connection, if the server doesn't advertise MAILMAX. An int32 next to
+	// security takes its padding, Config and Mailer keep their size classes.
+	maxTransactions int32
+	tlsConfig       *tls.Config
+	maxRecipients   int         // per transaction, if the server doesn't advertise RCPTMAX
+	dns             resolve.DNS // MX lookups of Send and Verify, nil is net.DefaultResolver
+	// Observes the mails sent, nil for none. A pointer is 8 bytes smaller than
+	// the interface, see maxTransactions.
+	observer *Observer
 }
 
 // Config contains a client config and the mailer config additions.
@@ -101,7 +107,8 @@ func WithBasic(opts ...client.Option) Option {
 }
 
 // WithServerAddresses sets the addresses (host:port) of the SMTP server, tried
-// in order until a connection succeeds. Defaults to none: the package functions
+// in order until a connection succeeds. If all fail, the error is temporary
+// unless every address failed permanently. Defaults to none: the package functions
 // Send and Verify then deliver to the MX servers of the recipients, a Mailer
 // fails with ErrNoServerAddress.
 func WithServerAddresses(addrs ...string) Option {
@@ -181,9 +188,10 @@ func WithMaxRecipients(maxRecipients int) Option {
 
 // WithMaxTransactions sets the MAIL commands per connection if the server doesn't
 // advertise RFC 9422 MAILMAX, the next transaction gets a new connection. Defaults to
-// 1000, Exim's default. Zero (or a negative value) disables the limit.
+// 1000, Exim's default. Zero (or a negative value) disables the limit, a value above
+// math.MaxInt32 is math.MaxInt32.
 func WithMaxTransactions(maxTransactions int) Option {
 	return func(c *Config) {
-		c.extra.maxTransactions = maxTransactions
+		c.extra.maxTransactions = int32(min(max(maxTransactions, 0), math.MaxInt32))
 	}
 }

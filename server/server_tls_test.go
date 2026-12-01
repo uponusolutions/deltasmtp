@@ -2,9 +2,11 @@ package server_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"testing"
@@ -66,6 +68,67 @@ func requireStartTLSAuth(t *testing.T, opts ...server.Option) {
 
 func TestServerEnforceSecureConnectionStartTlsStarttls(t *testing.T) {
 	requireStartTLSAuth(t, server.WithEnforceSecureConnection(true))
+}
+
+// With TLS and authentication enforced, a session offering its mechanisms only
+// over TLS gets an EHLO reply without AUTH, not 451: STARTTLS comes first.
+func TestServerEnforceSecureConnectionAndAuthenticationTLSOnlyMechanisms(t *testing.T) {
+	_, _, c, scanner, caps := testServerEhlo(t, &backend{authTLSOnly: true},
+		server.WithEnforceSecureConnection(true),
+		server.WithEnforceAuthentication(true),
+		server.WithTLSConfig(tlsConfig(t)),
+	)
+	require.True(t, caps["STARTTLS"])
+	require.False(t, caps["AUTH PLAIN"])
+
+	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+	c = tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+	scanner = bufio.NewScanner(c)
+	ehlo(t, c, scanner)
+	expect(t, c, scanner, "MAIL FROM:<alice@example.com>", "530 ") // authentication first
+	expect(t, c, scanner, authPlain, "235 ")
+	expect(t, c, scanner, "MAIL FROM:<alice@example.com>", "250 ")
+}
+
+// With authentication enforced but not TLS, a session offering its mechanisms
+// only over TLS gets an EHLO reply with STARTTLS, not 451: the client can
+// upgrade and authenticate then.
+func TestServerEnforceAuthenticationTLSOnlyMechanisms(t *testing.T) {
+	_, _, c, scanner, caps := testServerEhlo(t, &backend{authTLSOnly: true},
+		server.WithEnforceAuthentication(true),
+		server.WithTLSConfig(tlsConfig(t)),
+	)
+	require.True(t, caps["STARTTLS"])
+	require.False(t, caps["AUTH PLAIN"])
+	expect(t, c, scanner, "MAIL FROM:<alice@example.com>", "530 ") // authentication first
+
+	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+	c = tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+	scanner = bufio.NewScanner(c)
+	_, _ = io.WriteString(c, "EHLO localhost\r\n")
+	caps = readCaps(t, c, scanner)
+	require.True(t, caps["AUTH PLAIN"])
+	expect(t, c, scanner, authPlain, "235 ")
+	expect(t, c, scanner, "MAIL FROM:<alice@example.com>", "250 ")
+}
+
+// Over TLS a session without mechanisms can't authenticate: 451 after STARTTLS.
+func TestServerEnforceAuthenticationNoMechanismOverTLS(t *testing.T) {
+	_, _, c, scanner, caps := testServerEhlo(t, &backend{authDisabled: true},
+		server.WithEnforceAuthentication(true),
+		server.WithTLSConfig(tlsConfig(t)),
+	)
+	require.True(t, caps["STARTTLS"])
+	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+	c = tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+	scanner = bufio.NewScanner(c)
+	expect(t, c, scanner, "EHLO localhost", "451 ")
+}
+
+// Without any mechanism over TLS, authentication can't happen: 451.
+func TestServerEnforceAuthenticationNoMechanism(t *testing.T) {
+	_, _, c, scanner := testServerGreeted(t, &backend{authDisabled: true}, server.WithEnforceAuthentication(true))
+	expect(t, c, scanner, "EHLO localhost", "451 ")
 }
 
 func TestServerNoEnforceSecureConnectionStartTlsStarttls(t *testing.T) {
@@ -203,4 +266,57 @@ func TestServerStartTLSDuringTransaction(t *testing.T) {
 	expect(t, c, scanner, "STARTTLS", "503 5.5.1 ")
 	expect(t, c, scanner, "RSET", "250 ")
 	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+}
+
+// A failed TLS handshake ends the session without a reply, Session.Close gets
+// an error matching ErrTLSHandshake, logged at Info: clients cause it.
+func TestServerTLSHandshakeFailure(t *testing.T) {
+	var log bytes.Buffer
+	be := &backend{closeErrors: make(chan error, 1)}
+	_, _, c, scanner, _ := testServerEhlo(t, be, server.WithTLSConfig(tlsConfig(t)),
+		server.WithLogger(slog.New(slog.NewTextHandler(&log, nil))))
+
+	require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+	_, _ = io.WriteString(c, "this is no TLS client hello\r\n")
+	rest, err := io.ReadAll(c)
+	require.NoError(t, err)
+	require.NotContains(t, string(rest), "421") // no plain text reply in the TLS stream
+
+	err = <-be.closeErrors
+	require.ErrorIs(t, err, server.ErrTLSHandshake)
+	require.Contains(t, log.String(), "level=INFO msg=\"connection closed\"")
+	require.NotContains(t, log.String(), "level=ERROR")
+}
+
+// Session.Reset reports a TLS upgrade once: on the EHLO after STARTTLS, or on
+// a RSET before it.
+func TestServerStartTlsResetOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cmds []string
+		want []bool
+	}{
+		{"EHLO", []string{"EHLO localhost", "RSET"}, []bool{true, false}},
+		{"RSET", []string{"RSET", "EHLO localhost", "RSET"}, []bool{true, false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be := &backend{resets: make(chan bool, 10)}
+			_, _, c, scanner, _ := testServerEhlo(t, be, server.WithTLSConfig(tlsConfig(t)))
+			require.Equal(t, "220 2.0.0 Ready to start TLS", send(t, c, scanner, "STARTTLS"))
+			c = tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+			scanner = bufio.NewScanner(c)
+			for _, cmd := range tc.cmds {
+				if cmd == "EHLO localhost" {
+					ehlo(t, c, scanner)
+				} else {
+					expect(t, c, scanner, cmd, "250 ")
+				}
+			}
+			var got []bool
+			for len(be.resets) > 0 {
+				got = append(got, <-be.resets)
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

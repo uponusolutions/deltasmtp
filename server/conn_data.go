@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"math"
+	"unicode/utf8"
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/internal/deadline"
@@ -43,7 +45,29 @@ func (c *Conn) handleData(arg string) error {
 	c.data.isBdat = false
 	c.data.started = false
 
-	uuid, err := c.session.Data(c.ctx, &c.tx, c.data.open)
+	o := c.server.observer
+	if o == nil {
+		return c.receiveData(c.ctx, c.data.open)
+	}
+	timer := c.messageTimer()
+	ctx := o.MessageStart(c.ctx, c, &c.tx)
+	err := ErrPanic // until receiveData returns: a panic of Session.Data ends the message too
+	defer func() {
+		var size int64
+		if c.data.started { // otherwise dot holds the previous message
+			size = c.data.dot.Received()
+		}
+		o.MessageEnd(ctx, c, size, timer.transfer(), err)
+	}()
+	err = c.receiveData(ctx, timer.open)
+	return err
+}
+
+// receiveData receives the message of DATA with ctx and open passed to
+// Session.Data, ends the transaction and replies. It returns nil only if the
+// message was accepted.
+func (c *Conn) receiveData(ctx context.Context, open func() io.Reader) error {
+	uuid, err := c.session.Data(ctx, &c.tx, open)
 
 	// an error which isn't a rejection will always terminate the connection
 	if _, ok := rejection(err); err != nil && !ok {
@@ -128,11 +152,13 @@ func (c *Conn) discardBdat(size int64) error {
 // the session.
 func (c *Conn) handleBdat(arg string) error {
 	size, last, err := smtpreader.BdatArg(arg)
+	malformed := false
 	switch {
 	case err != nil:
 		if _, outOfSync := err.(smtpreader.OutOfSyncError); outOfSync { //nolint:errorlint // returned unwrapped
 			return err
 		}
+		malformed = true
 	case !c.server.enableCHUNKING:
 		err = deltasmtp.ErrCHUNKINGNotImplemented
 	case c.state != stateMail:
@@ -150,6 +176,16 @@ func (c *Conn) handleBdat(arg string) error {
 		if discardErr := c.discardBdat(size); discardErr != nil {
 			return discardErr
 		}
+		// RFC 3030: after a negative reply to BDAT the transaction failed. A
+		// malformed first chunk ends it, or a LAST chunk pipelined after it
+		// would be accepted as the whole message. Without CHUNKING BDAT is
+		// only rejected, the transaction goes on. Like RSET: a failing
+		// Session.Reset is the only reply.
+		if malformed && c.server.enableCHUNKING && c.state == stateMail {
+			if resetErr := c.reset(); resetErr != nil {
+				return resetErr
+			}
+		}
 		return err
 	}
 
@@ -158,8 +194,33 @@ func (c *Conn) handleBdat(arg string) error {
 	c.data.closed = false
 	c.data.bdat.Reset(size, last, c.server.maxMessageBytes, c.receiver, c.data.nextCommand)
 
-	queueid, err := c.session.Data(c.ctx, &c.tx, c.data.open)
-	return c.finishBdat(queueid, err)
+	o := c.server.observer
+	if o == nil {
+		queueid, err := c.session.Data(c.ctx, &c.tx, c.data.open)
+		return c.finishBdat(queueid, err)
+	}
+	timer := c.messageTimer()
+	ctx := o.MessageStart(c.ctx, c, &c.tx)
+	outcome := ErrPanic // until finishBdat returns: a panic of Session.Data ends the message too
+	defer func() { o.MessageEnd(ctx, c, c.data.bdat.Received(), timer.transfer(), outcome) }()
+	queueid, err := c.session.Data(ctx, &c.tx, timer.open)
+	err = c.finishBdat(queueid, err)
+	outcome = c.bdatOutcome(err)
+	return err
+}
+
+// bdatOutcome returns the outcome of a BDAT transfer for Observer.MessageEnd, err
+// returned by finishBdat: the client ending it with RSET or QUIT instead of the
+// next chunk is deltasmtp.ErrBDATReset or deltasmtp.ErrBDATQuit.
+func (c *Conn) bdatOutcome(err error) error {
+	switch {
+	case err == nil && errors.Is(c.data.bdat.Err(), deltasmtp.ErrBDATReset):
+		return deltasmtp.ErrBDATReset // replied 250, but nothing was accepted
+	case errors.Is(err, errQuit):
+		return deltasmtp.ErrBDATQuit // finishBdat returns errQuit only for it
+	default:
+		return err
+	}
 }
 
 // finishBdat ends the BDAT transfer after Session.Data returned queueid and err:
@@ -272,9 +333,15 @@ func (c *Conn) nextBdatCommand() (cmd string, arg string, err error) {
 func (c *Conn) accepted(queueid string) *deltasmtp.Status {
 	c.errors = 0
 	if queueid != "" {
-		// limit length if queueid is too long (< 1000)
-		if len(queueid) > 977 {
-			queueid = queueid[:974] + "..."
+		// A reply line has at most 512 octets with CRLF (RFC 5321 section
+		// 4.5.3.1.5), a longer queue id is cut, not within a UTF-8 character.
+		const prefix = "250 2.0.0 OK: queued as "
+		if maxID := 512 - len(prefix) - len("\r\n"); len(queueid) > maxID {
+			cut := maxID - len("...")
+			for cut > 0 && !utf8.RuneStart(queueid[cut]) {
+				cut--
+			}
+			queueid = queueid[:cut] + "..."
 		}
 		return deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, "OK: queued as "+queueid)
 	}

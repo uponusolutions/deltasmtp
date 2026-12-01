@@ -2,7 +2,8 @@
 //
 // It also implements the following extensions:
 //
-//   - 8BITMIME (RFC 1652)
+//   - 8BITMIME (RFC 6152): BODY=8BITMIME and BODY=7BIT are accepted, the
+//     message isn't checked against them
 //   - SIZE (RFC 1870)
 //   - ENHANCEDSTATUSCODES (RFC 2034)
 //   - DELIVERBY (RFC 2852)
@@ -27,17 +28,13 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
-	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/uponusolutions/deltasmtp"
-	"github.com/uponusolutions/deltasmtp/internal/smtpreader"
-	"github.com/uponusolutions/deltasmtp/internal/smtpwriter"
 )
 
 // ErrServerClosed occurs if a server is already closed.
@@ -139,6 +136,9 @@ type Server struct {
 
 	// The server backend.
 	backend Backend
+
+	// Observes connections, messages and rejections, nil for none.
+	observer Observer
 
 	logger *slog.Logger
 
@@ -245,6 +245,13 @@ func New(opts ...Option) *Server {
 // own goroutine. It returns nil once the server is closed (Close or Shutdown),
 // also if it was closed before, l is closed then. Without a backend (see
 // WithBackend) it closes l and returns an error at once.
+//
+// ctx is the parent of the context of every connection (passed to
+// Backend.NewSession, observers and the logger), e.g. to carry values. Canceling
+// it cancels the contexts of the sessions, but neither stops Serve nor closes
+// the connections: use Shutdown or Close for that. The TLS handshakes (implicit
+// TLS and STARTTLS) use these contexts as well: after canceling ctx they fail
+// and their connections are closed.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	if s.backend == nil {
 		// Every connection would fail with a recovered panic.
@@ -306,166 +313,6 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	}
 }
 
-func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	c := &Conn{
-		ctx:      ctx,
-		server:   s,
-		conn:     conn,
-		sender:   s.newSender(conn),
-		receiver: s.newReceiver(conn),
-	}
-	c.tx.Rcpts = c.rcpts[:0]
-	c.renewDeadline() // for the greeting
-
-	var ip string
-	if s.maxConnectionsPerIP > 0 {
-		ip = remoteIP(conn)
-	}
-	admitted, refusal := s.register(c, ip)
-	defer s.unregister(c, ip) // after the recover below
-	defer c.recoverPanic()
-
-	if !admitted {
-		if refusal != nil {
-			c.writeStatus(refusal)
-		}
-		c.close(nil, slog.LevelInfo)
-		return
-	}
-	c.serve()
-}
-
-// register adds c to the connections of the server. It isn't admitted if the
-// server is closing (accepted before Close, registered after it closed the
-// connections; no reply) or a connection limit is exceeded (refusal is the
-// reply). ip counts the connections per IP, "" doesn't.
-func (s *Server) register(c *Conn, ip string) (admitted bool, refusal *deltasmtp.Status) {
-	s.locker.Lock()
-	defer s.locker.Unlock()
-
-	s.conns[c] = struct{}{}
-	if ip != "" {
-		s.connsByIP[ip]++
-	}
-
-	switch {
-	case s.closing:
-		return false, nil
-	case s.maxConnections > 0 && len(s.conns) > s.maxConnections:
-		// Overall limit first, the client isn't at fault for a busy server.
-		return false, deltasmtp.ErrTooManyConnections.Status()
-	case ip != "" && s.connsByIP[ip] > s.maxConnectionsPerIP:
-		// Same reply as Postfix for smtpd_client_connection_count_limit.
-		return false, deltasmtp.NewStatus(421, deltasmtp.EnhancedCode{4, 7, 0},
-			fmt.Sprintf("%s Error: too many connections from %s", s.hostname, ip))
-	}
-	return true, nil
-}
-
-// unregister removes c, registered with ip, from the connections of the server
-// and releases its buffers.
-func (s *Server) unregister(c *Conn, ip string) {
-	s.locker.Lock()
-	delete(s.conns, c)
-	if ip != "" {
-		if s.connsByIP[ip]--; s.connsByIP[ip] <= 0 {
-			delete(s.connsByIP, ip)
-		}
-	}
-	s.locker.Unlock()
-
-	s.releaseBuffers(c)
-	s.wg.Done()
-}
-
-// recoverPanic recovers a panic of the session (e.g. of the backend), replies
-// 421 and closes the connection, the server goes on.
-func (c *Conn) recoverPanic() {
-	err := recover() //nolint:revive // recoverPanic is the deferred function itself (defer c.recoverPanic())
-	if err == nil {
-		return
-	}
-	c.writeStatus(deltasmtp.ErrInternal.Status())
-	c.logger().ErrorContext(c.ctx, "panic serving",
-		slog.Any("err", err), slog.String("stack", string(debug.Stack())))
-	c.close(errors.New("recovered from panic inside handleConn"), slog.LevelError)
-}
-
-// serve creates the session and runs it until the connection ends.
-func (c *Conn) serve() {
-	// Implicit TLS: the handshake comes first, so NewSession sees the TLS state
-	// (e.g. the client certificate). A failed handshake creates no session.
-	if tlsConn, ok := c.conn.(*tls.Conn); ok {
-		if err := c.handshake(tlsConn); err != nil {
-			c.handleError(err)
-			return
-		}
-	}
-
-	ctx, session, err := c.server.backend.NewSession(c.ctx, c)
-	if err != nil {
-		// Instead of the greeting, e.g. 554 for a blocked client (RFC 5321 section 3.1).
-		status := deltasmtp.ErrConnection
-		if smtpErr, ok := rejection(err); ok {
-			status = smtpErr
-		}
-		c.writeStatus(status.Status())
-		c.close(fmt.Errorf("couldn't create session: %w", err), slog.LevelError)
-		return
-	}
-	c.ctx = ctx
-	c.session = session
-	c.logger().DebugContext(c.ctx, "connection is opened")
-
-	// run always returns an error when finished, e.g. errQuit
-	c.handleError(c.run())
-}
-
-// newSender returns the writer of a new connection, with the buffer of a
-// closed one if possible.
-func (s *Server) newSender(conn net.Conn) *smtpwriter.Sender {
-	if sender, ok := s.senders.Get().(*smtpwriter.Sender); ok {
-		sender.Reset(conn)
-		return sender
-	}
-	return smtpwriter.NewSender(conn, s.writerSize)
-}
-
-// newReceiver returns the reader of a new connection, with the buffer of a
-// closed one if possible.
-func (s *Server) newReceiver(conn net.Conn) *smtpreader.Receiver {
-	if receiver, ok := s.receivers.Get().(*smtpreader.Receiver); ok {
-		receiver.Reset(conn)
-		return receiver
-	}
-	return smtpreader.NewReceiver(conn, s.readerSize, s.maxLineLength, 0)
-}
-
-// releaseBuffers returns the buffers of the closed connection c for reuse.
-// The connection can't read or write anymore, Close does nothing more than
-// closing it again.
-func (s *Server) releaseBuffers(c *Conn) {
-	sender, receiver := c.sender, c.receiver
-	c.sender, c.receiver = nil, nil
-
-	// Drop the connection, a pooled buffer must not keep it alive.
-	sender.Reset(nil)
-	receiver.Reset(nil)
-	s.senders.Put(sender)
-	s.receivers.Put(receiver)
-}
-
-// remoteIP returns the remote IP of a TCP connection, or "" for other networks.
-func remoteIP(conn net.Conn) string {
-	if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		return addr.IP.String()
-	}
-	return ""
-}
-
 // Listen listens on the address of WithAddr and network of WithNetwork, with TLS
 // if WithImplicitTLS is set.
 //
@@ -481,7 +328,7 @@ func (s *Server) Listen() (net.Listener, error) {
 }
 
 // ListenAndServe listens like Listen and then calls Serve to handle requests
-// on incoming connections.
+// on incoming connections, see Serve for ctx.
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	l, err := s.Listen()
 	if err != nil {

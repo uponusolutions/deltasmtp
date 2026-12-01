@@ -61,11 +61,23 @@ type backend struct {
 	// Returned by Session.Reset.
 	resetErr error
 
+	// Returned by Data for an accepted message.
+	queueID string
+
+	// If set, gets the upgrade argument of every Session.Reset.
+	resets chan bool
+
 	// If set, Data accepts without opening the reader.
 	acceptUnread bool
 
 	// If set, Session.Close panics.
 	panicOnClose bool
+
+	// If set, Session.Logger panics.
+	panicOnLogger bool
+
+	// If set, AuthMechanisms offers none without TLS.
+	authTLSOnly bool
 
 	// How long Rcpt takes.
 	rcptDelay time.Duration
@@ -91,6 +103,9 @@ func (s *session) AuthMechanisms(_ context.Context) []string {
 	if s.backend.authDisabled {
 		return nil
 	}
+	if _, isTLS := s.conn.TLSConnectionState(); s.backend.authTLSOnly && !isTLS {
+		return nil
+	}
 	return []string{sasl.Plain}
 }
 
@@ -109,8 +124,18 @@ func (s *session) Auth(_ context.Context, _ string) (sasl.Server, error) {
 	}), nil
 }
 
-func (s *session) Reset(ctx context.Context, _ bool) (context.Context, error) {
+func (s *session) Reset(ctx context.Context, upgrade bool) (context.Context, error) {
+	if s.backend.resets != nil {
+		s.backend.resets <- upgrade
+	}
 	return ctx, s.backend.resetErr
+}
+
+func (s *session) Logger(context.Context) *slog.Logger {
+	if s.backend.panicOnLogger {
+		panic("logger boom")
+	}
+	return nil
 }
 
 func (s *session) Close(_ context.Context, err error) {
@@ -187,7 +212,7 @@ func (s *session) Data(_ context.Context, env *server.Envelope, r func() io.Read
 		s.backend.dataErrors <- nil
 	}
 
-	return "", nil
+	return s.backend.queueID, nil
 }
 
 type failingListener struct {

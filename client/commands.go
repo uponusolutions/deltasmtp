@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/internal/parse"
@@ -25,11 +26,25 @@ func (c *Client) ChunkingActive() bool {
 // 252 means the server can't verify the address but accepts mail for it,
 // many servers answer every VRFY with it for security reasons.
 // A non-nil return does not necessarily indicate an invalid address.
+// An internationalized domain is sent as A-labels unless opts.SMTPUTF8 is set,
+// see Rcpt.
 //
 // A rejection of the server is a *deltasmtp.StatusError.
 func (c *Client) Verify(addr string, opts *deltasmtp.VrfyOptions) error {
-	// addr is sent as it is, maybe in angle brackets.
-	if err := validatePath(strings.TrimSuffix(strings.TrimPrefix(addr, "<"), ">")); err != nil {
+	// addr is sent as it is, maybe in angle brackets: both or none.
+	mailbox, bracketed := strings.CutPrefix(addr, "<")
+	mailbox, closed := strings.CutSuffix(mailbox, ">")
+	if bracketed != closed {
+		return refusedError("smtp: unbalanced angle brackets")
+	}
+	ascii, err := asciiMailbox(mailbox, opts != nil && opts.SMTPUTF8)
+	if err != nil {
+		return err
+	}
+	if ascii != mailbox {
+		addr = strings.Replace(addr, mailbox, ascii, 1)
+	}
+	if err := validatePath(ascii); err != nil {
 		return err
 	}
 
@@ -56,19 +71,34 @@ func (c *Client) VerifyResponse() error {
 // Without opts.Body, Mail adds the BODY=8BITMIME parameter if the server supports
 // the 8BITMIME extension.
 // This initiates a mail transaction and is followed by one or more Rcpt calls.
+// With pipelining active MAIL is only buffered (sent with the next command that
+// ends the group, e.g. DATA, or by Conclude), nil means it was buffered and its
+// reply is read by MailResponse, see ExampleClient_pipelining.
 //
 // If opts is not nil, MAIL arguments provided in the structure will be added
-// to the command. Handling of unsupported options depends on the extension.
+// to the command. Handling of unsupported options depends on the extension:
+// REQUIRETLS, SMTPUTF8 and BODY=8BITMIME are refused (ErrRefused), the others
+// are left out. A malformed option value is refused with every server, also
+// one without the extension.
 // An address longer than RFC 5321 section 4.5.3.1 allows (local-part 64, path
-// 256 octets) is refused (ErrRefused) without sending anything.
+// 256 octets) is refused (ErrRefused) without sending anything. An
+// internationalized domain is sent as A-labels unless opts.SMTPUTF8 is set, see
+// Rcpt.
 //
 // If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
+	if opts == nil {
+		opts = &deltasmtp.MailOptions{}
+	}
+	from, err := asciiMailbox(from, opts.SMTPUTF8)
+	if err != nil {
+		return err
+	}
 	if err := validatePath(from); err != nil {
 		return err
 	}
-	if opts == nil {
-		opts = &deltasmtp.MailOptions{}
+	if err := checkMailOptions(opts); err != nil {
+		return err
 	}
 
 	sb := c.cmdBuffer()
@@ -103,19 +133,11 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 		sb.WriteString(" SMTPUTF8")
 	}
 	if _, ok := c.session.ext["DSN"]; ok {
-		switch opts.Return {
-		case deltasmtp.DSNReturnFull, deltasmtp.DSNReturnHeaders:
+		if opts.Return != "" {
 			sb.WriteString(" RET=")
 			sb.WriteString(string(opts.Return))
-		case "":
-			// This space is intentionally left blank
-		default:
-			return refusedError("smtp: Unknown RET parameter value")
 		}
 		if opts.EnvelopeID != "" {
-			if !parse.IsPrintableASCII(opts.EnvelopeID) {
-				return refusedError("smtp: Malformed ENVID parameter value")
-			}
 			sb.WriteString(" ENVID=")
 			sb.WriteString(encodeXtext(opts.EnvelopeID))
 		}
@@ -134,22 +156,42 @@ func (c *Client) Mail(from string, opts *deltasmtp.MailOptions) error {
 		sb.WriteString(encodeXtext(*opts.XOORG))
 	}
 	if _, ok := c.session.ext["DELIVERBY"]; ok && opts.DeliverBy != nil {
-		if err := mailDeliverBy(sb, opts.DeliverBy); err != nil {
-			return err
-		}
+		mailDeliverBy(sb, opts.DeliverBy)
 	}
 	if _, ok := c.session.ext["MT-PRIORITY"]; ok && opts.MTPriority != nil {
-		if *opts.MTPriority < -9 || *opts.MTPriority > 9 {
-			return refusedError("smtp: MT-PRIORITY must be between -9 and 9")
-		}
 		sb.WriteString(" MT-PRIORITY=")
 		sb.WriteString(strconv.Itoa(*opts.MTPriority))
 	}
+	// Only a MAIL sent sets the transaction's SMTPUTF8, a refused one keeps it.
+	c.session.pipelining.smtputf8 = opts.SMTPUTF8
 	return c.cmdValidBuffer(pipeliningTypeAnywhere, 250)
 }
 
-// mailDeliverBy adds the BY parameter (RFC 2852) to the MAIL command in sb.
-func mailDeliverBy(sb *bytes.Buffer, by *deltasmtp.DeliverByOptions) error {
+// checkMailOptions refuses malformed option values, also of extensions the
+// server doesn't support: they are mistakes of the caller, refused with every
+// server instead of only with the ones supporting the extension.
+func checkMailOptions(opts *deltasmtp.MailOptions) error {
+	switch opts.Return {
+	case deltasmtp.DSNReturnFull, deltasmtp.DSNReturnHeaders, "":
+	default:
+		return refusedError("smtp: Unknown RET parameter value")
+	}
+	if opts.EnvelopeID != "" && !parse.IsPrintableASCII(opts.EnvelopeID) {
+		return refusedError("smtp: Malformed ENVID parameter value")
+	}
+	if opts.DeliverBy != nil {
+		if err := checkDeliverBy(opts.DeliverBy); err != nil {
+			return err
+		}
+	}
+	if opts.MTPriority != nil && (*opts.MTPriority < -9 || *opts.MTPriority > 9) {
+		return refusedError("smtp: MT-PRIORITY must be between -9 and 9")
+	}
+	return nil
+}
+
+// checkDeliverBy refuses a malformed BY parameter (RFC 2852).
+func checkDeliverBy(by *deltasmtp.DeliverByOptions) error {
 	switch by.Mode {
 	case deltasmtp.DeliverByReturn:
 		if by.Seconds < 1 || by.Seconds > 999999999 {
@@ -162,6 +204,12 @@ func mailDeliverBy(sb *bytes.Buffer, by *deltasmtp.DeliverByOptions) error {
 	default:
 		return refusedError("smtp: unknown DELIVERBY mode " + strconv.Quote(string(by.Mode)))
 	}
+	return nil
+}
+
+// mailDeliverBy adds the BY parameter (RFC 2852), checked by checkDeliverBy, to
+// the MAIL command in sb.
+func mailDeliverBy(sb *bytes.Buffer, by *deltasmtp.DeliverByOptions) {
 	var num [20]byte
 	sb.WriteString(" BY=")
 	sb.Write(strconv.AppendInt(num[:0], int64(by.Seconds), 10))
@@ -170,7 +218,6 @@ func mailDeliverBy(sb *bytes.Buffer, by *deltasmtp.DeliverByOptions) error {
 	if by.Trace {
 		sb.WriteString("T")
 	}
-	return nil
 }
 
 // mailBody adds the BODY parameter for body to the MAIL command in sb. Without a
@@ -204,26 +251,44 @@ func (c *Client) MailResponse() error {
 
 // Rcpt issues a RCPT command to the server using the provided email address.
 // A call to Rcpt must be preceded by a call to Mail and may be followed by
-// a Data call or another Rcpt call.
+// a Data call or another Rcpt call. With pipelining active RCPT is only buffered
+// like MAIL, its reply is read by RcptResponse in the order of the commands.
+// ErrPipeliningCongestion means the write buffer is full: read the pending
+// replies, then call Rcpt again.
 //
 // If opts is not nil, RCPT arguments provided in the structure will be added
-// to the command. Handling of unsupported options depends on the extension.
+// to the command. Without DSN or RRVS on the server their options are left out,
+// a malformed DSN option is refused (ErrRefused) with every server.
 // An address longer than RFC 5321 section 4.5.3.1 allows (local-part 64, path
 // 256 octets) is refused (ErrRefused) without sending anything.
 //
+// Unless the transaction uses SMTPUTF8 (MailOptions.SMTPUTF8 of the last Mail),
+// an internationalized domain is sent as A-labels ("bob@bücher.de" as
+// "bob@xn--bcher-kva.de", RFC 5890), an invalid one is refused (ErrRefused): RFC
+// 5321 only allows ASCII domains without it, also if the server supports
+// SMTPUTF8. A non-ASCII local part has no ASCII form, it is sent as it is. With
+// SMTPUTF8 the address is sent unchanged.
+//
 // If server returns an error, it will be of type *deltasmtp.StatusError.
 func (c *Client) Rcpt(to string, opts *deltasmtp.RcptOptions) error {
+	to, err := asciiMailbox(to, c.session.pipelining.smtputf8)
+	if err != nil {
+		return err
+	}
 	if err := validatePath(to); err != nil {
 		return err
+	}
+	if opts != nil {
+		if err := checkRcptOptions(opts); err != nil {
+			return err
+		}
 	}
 	sb := c.cmdBuffer()
 	sb.WriteString("RCPT TO:<")
 	sb.WriteString(to)
 	sb.WriteString(">")
 	if _, ok := c.session.ext["DSN"]; ok && opts != nil {
-		if err := rcptDSN(sb, opts, c.session.ext); err != nil {
-			return err
-		}
+		rcptDSN(sb, opts, c.session.ext)
 	}
 	if _, ok := c.session.ext["RRVS"]; ok && opts != nil && !opts.RequireRecipientValidSince.IsZero() {
 		sb.WriteString(" RRVS=")
@@ -237,12 +302,36 @@ func (c *Client) RcptResponse() error {
 	return c.readResponseValid(25)
 }
 
-func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]string) error {
+// checkRcptOptions refuses malformed option values, also if the server
+// doesn't support DSN, see checkMailOptions.
+func checkRcptOptions(opts *deltasmtp.RcptOptions) error {
+	if len(opts.Notify) != 0 && parse.CheckNotifySet(opts.Notify) != nil {
+		return refusedError("smtp: Malformed NOTIFY parameter value")
+	}
+	if opts.OriginalRecipient == "" {
+		return nil
+	}
+	switch opts.OriginalRecipientType {
+	case deltasmtp.DSNAddressTypeRFC822:
+		if !parse.IsPrintableASCII(opts.OriginalRecipient) {
+			return refusedError("smtp: Illegal address")
+		}
+	case deltasmtp.DSNAddressTypeUTF8:
+		// Invalid UTF-8 can't be encoded (RFC 6533), it isn't replaced.
+		if !utf8.ValidString(opts.OriginalRecipient) {
+			return refusedError("smtp: ORCPT is not valid UTF-8")
+		}
+	default:
+		return refusedError("smtp: Unknown address type")
+	}
+	return nil
+}
+
+// rcptDSN adds the DSN parameters, checked by checkRcptOptions, to the RCPT
+// command in sb.
+func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]string) {
 	if len(opts.Notify) != 0 {
 		sb.WriteString(" NOTIFY=")
-		if err := parse.CheckNotifySet(opts.Notify); err != nil {
-			return refusedError("smtp: Malformed NOTIFY parameter value")
-		}
 		for i, v := range opts.Notify {
 			if i != 0 {
 				sb.WriteString(",")
@@ -253,26 +342,20 @@ func rcptDSN(sb *bytes.Buffer, opts *deltasmtp.RcptOptions, ext map[string]strin
 	if opts.OriginalRecipient != "" {
 		var enc string
 		switch opts.OriginalRecipientType {
-		case deltasmtp.DSNAddressTypeRFC822:
-			if !parse.IsPrintableASCII(opts.OriginalRecipient) {
-				return refusedError("smtp: Illegal address")
-			}
-			enc = encodeXtext(opts.OriginalRecipient)
 		case deltasmtp.DSNAddressTypeUTF8:
 			if _, ok := ext["SMTPUTF8"]; ok {
 				enc = encodeUTF8AddrUnitext(opts.OriginalRecipient)
 			} else {
 				enc = encodeUTF8AddrXtext(opts.OriginalRecipient)
 			}
-		default:
-			return refusedError("smtp: Unknown address type")
+		default: // RFC822
+			enc = encodeXtext(opts.OriginalRecipient)
 		}
 		sb.WriteString(" ORCPT=")
 		sb.WriteString(string(opts.OriginalRecipientType))
 		sb.WriteString(";")
 		sb.WriteString(enc)
 	}
-	return nil
 }
 
 // Content issues a DATA or BDAT (preferred if ChunkingActive) command to the
@@ -402,6 +485,7 @@ func (c *Client) receiveBdatReply() error {
 // next command that needs a reply, or by Conclude, and its reply is read by
 // ResetResponse.
 func (c *Client) Reset() error {
+	c.session.pipelining.smtputf8 = false // the transaction ends
 	return c.cmdValid(pipeliningTypeAnywhere, 250, "RSET")
 }
 
@@ -411,7 +495,9 @@ func (c *Client) ResetResponse() error {
 }
 
 // Noop sends the NOOP command to the server. It does nothing but check
-// that the connection to the server is okay.
+// that the connection to the server is okay. With pipelining active NOOP ends
+// the command group: it is sent with the buffered commands, nil means it was
+// sent, its reply is read by NoopResponse after the replies before it.
 func (c *Client) Noop() error {
 	return c.cmdValid(pipeliningTypeLast, 250, "NOOP")
 }

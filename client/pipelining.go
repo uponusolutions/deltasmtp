@@ -2,15 +2,23 @@ package client
 
 import (
 	"bytes"
+	"errors"
 )
 
 // pipeliningState is the state of the current command group (RFC 2920).
 type pipeliningState struct {
-	// pending counts the commands sent whose reply wasn't read yet.
-	pending int
+	// pending counts the commands sent whose reply wasn't read yet. An int32,
+	// bounded by the write buffer (a full one concludes the group): with the
+	// bools it takes a word, session.connected the other, Client keeps its
+	// size class.
+	pending int32
 	// concluded is set once the group ended, e.g. by a command that has to be
 	// the last of a group. The pending replies have to be read before the next command.
 	concluded bool
+	// smtputf8 is set by Mail if the transaction uses SMTPUTF8, Rcpt keeps an
+	// internationalized domain then. Not pipelining state: it uses the padding
+	// after concluded, Client keeps its size class.
+	smtputf8 bool
 }
 
 // pipeliningType is where a command may be in a command group (RFC 2920 section 3.1).
@@ -162,7 +170,9 @@ func (c *Client) awaitResponse() error {
 
 // ClearResponses consumes all pending responses from pipelining. A 421 reply is
 // returned without reading further, the connection is closed (e.g. Postfix after
-// too many errors).
+// too many errors). A 354 reply to DATA means the server waits for the message,
+// the connection is closed as well and ErrDataDiscarded returned: anything sent
+// next would be taken as the message.
 func (c *Client) ClearResponses() error {
 	if !c.PipeliningActive() {
 		return ErrPipeliningNotEnabled
@@ -176,8 +186,11 @@ func (c *Client) ClearResponses() error {
 		if err != nil {
 			return err
 		}
-		if status.Code == 421 {
+		switch status.Code {
+		case 421:
 			return status.Err()
+		case 354:
+			return errors.Join(ErrDataDiscarded, c.Close())
 		}
 	}
 	return nil

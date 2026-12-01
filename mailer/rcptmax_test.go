@@ -247,7 +247,7 @@ func postfixBackend(mails, rcpts *atomic.Int32) *testserver.Backend {
 // by a new one for the next transaction of Send, also within a Send split into
 // several transactions, and of a Verifier, which doesn't need RSET then.
 func TestMaxTransactions(t *testing.T) {
-	assert.Equal(t, 1000, DefaultConfig().extra.maxTransactions)
+	assert.Equal(t, int32(1000), DefaultConfig().extra.maxTransactions)
 	from, rcpts := "alice@internal.com", []string{"bob@x.org", "carol@x.org", "dave@x.org"}
 
 	for _, advertised := range []bool{false, true} {

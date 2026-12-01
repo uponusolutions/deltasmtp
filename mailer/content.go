@@ -61,29 +61,31 @@ func (m content) close() {
 	}
 }
 
-// writeTo writes the message to w.
-func (m content) writeTo(w io.Writer) error {
+// writeTo writes the message to w and returns the bytes written.
+func (m content) writeTo(w io.Writer) (int64, error) {
 	if m.data != nil {
-		_, err := w.Write(m.data)
-		return err
+		n, err := w.Write(m.data)
+		return int64(n), err
 	}
 
 	if m.r != nil {
-		_, err := io.Copy(w, m.r) // the content implements io.ReaderFrom, no buffer is allocated
-		return err
+		return io.Copy(w, m.r) // the content implements io.ReaderFrom, no buffer is allocated
 	}
 
 	// []byte(m.str), also by io.WriteString, would copy the whole message.
 	buf := getCopyBuffer()
 	defer copyBuffers.Put(buf)
+	var written int64
 	for s := m.str; len(s) > 0; {
 		n := copy(*buf, s)
-		if _, err := w.Write((*buf)[:n]); err != nil {
-			return err
+		k, err := w.Write((*buf)[:n])
+		written += int64(k)
+		if err != nil {
+			return written, err
 		}
 		s = s[n:]
 	}
-	return nil
+	return written, nil
 }
 
 // copyBuffers holds the buffers to write a string message without copying it at once.

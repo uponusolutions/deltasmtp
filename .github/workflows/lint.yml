@@ -19,3 +19,9 @@ jobs:
           cache-dependency-path: go.tool.sum
       - name: execute linter
         run: go tool -modfile=go.tool.mod golangci-lint run
+      - name: execute linter on otelsmtp
+        working-directory: otelsmtp
+        run: go tool -modfile=../go.tool.mod golangci-lint run
+      - name: execute linter on the otel example
+        working-directory: examples/otel
+        run: go tool -modfile=../../go.tool.mod golangci-lint run

@@ -333,3 +333,29 @@ func TestServer_Chunking_EmptyChunk(t *testing.T) {
 	require.Len(t, be.messages, 1)
 	require.Equal(t, "abc", string(be.messages[0].Data))
 }
+
+// BDAT chunks pipelined after a rejected one aren't counted for WithMaxErrors
+// until the LAST chunk; later rejected BDATs are counted again.
+func TestServer_Chunking_PipelinedRejectionsCounted(t *testing.T) {
+	_, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true), server.WithMaxErrors(3))
+
+	// No transaction: every BDAT is rejected. The first is counted, the
+	// pipelined chunks up to LAST aren't.
+	_, _ = io.WriteString(c, "BDAT 1\r\naBDAT 1\r\nbBDAT 1\r\ncBDAT 1 LAST\r\nd")
+	for range 4 {
+		requirePrefix(t, readReply(t, c, scanner), "503 ")
+	}
+	expect(t, c, scanner, "NOOP", "250 ") // 1 error
+
+	// A client sending rejected chunks endlessly, without LAST, is disconnected.
+	_, _ = io.WriteString(c, strings.Repeat("BDAT 0\r\n", 100))
+	n := 0
+	for scan(t, c, scanner) {
+		if strings.HasPrefix(scanner.Text(), "421 ") {
+			break
+		}
+		requirePrefix(t, scanner.Text(), "503 ")
+		n++
+	}
+	require.Equal(t, 1+32+1, n) // counted, uncounted ones, counted: the third error
+}

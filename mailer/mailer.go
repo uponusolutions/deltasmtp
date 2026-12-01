@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 
 	"github.com/uponusolutions/deltasmtp"
@@ -20,8 +21,15 @@ type Mailer struct {
 
 	// verifying is set while a Verifier holds the connection.
 	verifying bool
-	// transactions counts the MAIL commands sent on the connection (RFC 9422 MAILMAX).
-	transactions int
+	// dialed is set if the connection was dialed for the current send or
+	// verification, reset by ready when it reuses one. A failed MAIL on a reused
+	// connection asks for a new one (see mailError), also if it carried no MAIL
+	// yet (e.g. after Connect or VRFY). It shares the word of verifying.
+	dialed bool
+	// transactions counts the MAIL commands sent on the connection (RFC 9422 MAILMAX),
+	// up to math.MaxInt32. An int32 shares the word of verifying, Mailer keeps its
+	// size class.
+	transactions int32
 	// learnedRcpts is the recipient limit learned from a rejection for too many
 	// recipients, 0 if none. It lowers RCPTMAX and WithMaxRecipients: the server
 	// allows fewer, e.g. Postfix without RCPTMAX or a policy limit.
@@ -75,6 +83,9 @@ var (
 	// STARTTLS. It is temporary like a failed TLS handshake: the server may offer
 	// it again later (Postfix also defers the mail if TLS is required).
 	ErrNoSTARTTLS = errors.New("smtp: server doesn't support STARTTLS")
+	// ErrNoRecipients is returned by Send and Mailer.SendAdvanced without
+	// recipients, nothing is sent.
+	ErrNoRecipients = errors.New("smtp: no recipients")
 )
 
 // permanentError is an error retrying can't fix, see deltasmtp.Failure.Permanent.
@@ -85,11 +96,16 @@ func (e permanentError) Error() string { return string(e) }
 // Permanent marks the error as permanent.
 func (permanentError) Permanent() bool { return true }
 
+// connect connects to the first server address that works. If none does, it
+// returns the error of the first one that failed temporarily, the last error only
+// if all failed permanently: a backup server rejecting the client (e.g. 554 to
+// the greeting) mustn't bounce a mail the primary may take later.
 func (c *Mailer) connect(ctx context.Context) error {
 	if c.cfg.security < SecurityStartTLS || c.cfg.security > SecurityTLS {
 		return ErrUnknownSecurity
 	}
 	err := ErrNoServerAddress
+	var temporary error
 	for _, addrs := range c.cfg.serverAddresses {
 		for p := range addrs {
 			i := (p + c.cfg.serverAddressIndex) % len(addrs)
@@ -99,13 +115,20 @@ func (c *Mailer) connect(ctx context.Context) error {
 			if err = c.connectAddress(ctx, addrs[i]); err == nil {
 				return nil
 			}
+			if temporary == nil && (deltasmtp.Failure{Error: err}).Temporary() {
+				temporary = err
+			}
 		}
+	}
+	if temporary != nil {
+		return temporary
 	}
 	return err
 }
 
 func (c *Mailer) connectAddress(ctx context.Context, addr string) error {
 	c.transactions = 0
+	c.dialed = true
 	sec := c.cfg.security
 	var err error
 	if sec == SecurityTLS {
@@ -118,10 +141,14 @@ func (c *Mailer) connectAddress(ctx context.Context, addr string) error {
 	}
 
 	// Dial covers the setup up to EHLO with ctx, watch the rest of it as well.
+	var fallback error // why SecurityPreferStartTLS goes on without TLS
 	if sec == SecurityStartTLS || sec == SecurityPreferStartTLS {
 		err = c.watch(ctx, func() error { return c.startTLS(addr) })
 		if err != nil && sec == SecurityPreferStartTLS {
-			err = c.client.Dial(ctx, addr) // fall back to plain
+			fallback, err = err, nil
+			if !errors.Is(fallback, ErrNoSTARTTLS) {
+				err = c.client.Dial(ctx, addr) // the connection is closed, fall back to plain
+			}
 		}
 	}
 	if err == nil {
@@ -130,19 +157,22 @@ func (c *Mailer) connectAddress(ctx context.Context, addr string) error {
 	if err != nil {
 		// A connection without the configured security and auth mustn't be reused.
 		_ = c.client.Close()
+		return err
 	}
-	return err
+	if c.cfg.observer != nil {
+		(*c.cfg.observer).Connected(ctx, c, fallback)
+	}
+	return nil
 }
 
-// startTLS starts TLS if the server offers it, without it fails only
-// SecurityStartTLS (ErrNoSTARTTLS).
+// startTLS starts TLS if the server offers it, otherwise it returns
+// ErrNoSTARTTLS (SecurityStartTLS disconnects then).
 func (c *Mailer) startTLS(addr string) error {
 	if _, ok := c.client.Extension("STARTTLS"); !ok {
 		if c.cfg.security == SecurityStartTLS {
 			_ = c.Disconnect()
-			return ErrNoSTARTTLS
 		}
-		return nil
+		return ErrNoSTARTTLS
 	}
 	serverName, _, _ := net.SplitHostPort(addr)
 	return c.client.StartTLS(c.cfg.tlsConfig, serverName)
@@ -215,7 +245,9 @@ func (c *Mailer) ServerName() string {
 // mail sends MAIL, counted against the transaction limit, see mailError for the errors.
 // wait reads a pipelined response as well, otherwise it has to be passed to mailError.
 func (c *Mailer) mail(from string, opts *deltasmtp.MailOptions, wait bool) error {
-	c.transactions++
+	if c.transactions < math.MaxInt32 {
+		c.transactions++
+	}
 	err := c.client.Mail(from, opts)
 	if wait {
 		err = c.cmd(err, c.client.MailResponse)
@@ -227,14 +259,16 @@ func (c *Mailer) mail(from string, opts *deltasmtp.MailOptions, wait bool) error
 var errRenew = errors.New("smtp: the connection can't take another transaction")
 
 // mailError returns err of MAIL, or errRenew after earlier transactions on the
-// connection (nothing of this one was sent yet) if
+// connection or on a reused one (nothing of this one was sent yet) if
 //   - the server replied 421 (the client closed the connection): it may limit the
 //     transactions without MAILMAX (e.g. Exim). The limit isn't learned, the 421
 //     may have another reason.
 //   - the connection failed (not a reply nor a refusal of the client): the server
 //     dropped the idle connection without a 421, e.g. after its timeout or a restart.
 func (c *Mailer) mailError(err error) error {
-	if err == nil || c.transactions <= 1 {
+	// A connection dialed for this MAIL isn't renewed: a server answering 421
+	// to every first MAIL would loop.
+	if err == nil || c.dialed && c.transactions <= 1 {
 		return err
 	}
 	if code := deltasmtp.StatusCode(err); code == 421 || code == 0 && !errors.Is(err, client.ErrRefused) {
@@ -247,6 +281,7 @@ func (c *Mailer) mailError(err error) error {
 // ready connects if needed, or again once the connection has used up its transactions.
 func (c *Mailer) ready(ctx context.Context) error {
 	if c.client.Connected() && !c.exhausted() {
+		c.dialed = false
 		return nil
 	}
 	_ = c.watch(ctx, c.Disconnect) // no-op without a connection, closes it also on failure
@@ -264,9 +299,9 @@ func (c *Mailer) watch(ctx context.Context, f func() error) error {
 func (c *Mailer) exhausted() bool {
 	n, ok := c.client.MaxTransactions()
 	if !ok {
-		n = c.cfg.maxTransactions
+		n = int(c.cfg.maxTransactions)
 	}
-	return n > 0 && c.transactions >= n
+	return n > 0 && int(c.transactions) >= n
 }
 
 // maxRecipients returns RFC 9422 RCPTMAX or WithMaxRecipients, lowered to the

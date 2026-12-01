@@ -3,6 +3,7 @@ package mailer
 import (
 	"cmp"
 	"errors"
+	"time"
 
 	"github.com/uponusolutions/deltasmtp"
 	"github.com/uponusolutions/deltasmtp/client"
@@ -20,6 +21,35 @@ type transaction struct {
 	// While the reply to MAIL is pending, no recipient has a result yet.
 	mail bool
 	next int
+
+	timed    bool     // with an observer: the transfer is measured
+	transfer transfer // the measured transfer, see Observer.Transferred
+}
+
+// transfer is the transfer of the content of a transaction, see Observer.Transferred.
+type transfer struct {
+	done            bool // the content was written, the rest is set
+	size            int64
+	transfer, reply time.Duration
+	err             error
+}
+
+// now returns the current time if the transfer is measured.
+func (t *transaction) now() time.Time {
+	if !t.timed {
+		return time.Time{}
+	}
+	return time.Now()
+}
+
+// measured notes the transfer of size bytes, started at start, written at
+// written and replied to at replied, if the transfer is measured.
+func (t *transaction) measured(size int64, start, written, replied time.Time, err error) {
+	if t.timed {
+		t.transfer = transfer{
+			done: true, size: size, transfer: written.Sub(start), reply: replied.Sub(written), err: err,
+		}
+	}
 }
 
 // send sends msg and closes it. A nil status without an error means every
@@ -55,13 +85,18 @@ func (t *transaction) send(from string, opts deltasmtp.MailOptions, rcptsOptions
 		return nil, nil
 	}
 
-	if err = msg.writeTo(w); err != nil {
+	start := t.now()
+	n, err := msg.writeTo(w)
+	written := t.now()
+	if err != nil {
+		t.measured(n, start, written, written, err)
 		// Partly sent, the connection can't be reused. A rejected BDAT chunk would leave it
 		// in sync, but can't be told apart from a *deltasmtp.StatusError returned by a reader.
 		return nil, errors.Join(err, c.client.Close())
 	}
 
 	status, err := w.CloseWithResponse()
+	t.measured(n, start, written, t.now(), err)
 	if err != nil {
 		return nil, c.abort(err)
 	}

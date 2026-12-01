@@ -438,3 +438,66 @@ func TestServerBdatCloses(t *testing.T) {
 		})
 	}
 }
+
+// RFC 3030: a malformed first BDAT chunk fails the transaction. A LAST chunk
+// pipelined after it is discarded and rejected, it isn't accepted as the whole
+// message; the session is reset like after RSET.
+func TestServerBdatMalformedFirstChunkEndsTransaction(t *testing.T) {
+	for _, line := range []string{"BDAT 6 FIRST", "BDAT 6 LAST X", "BDAT 6 last last"} {
+		t.Run(line, func(t *testing.T) {
+			resets := make(chan bool, 4)
+			be, _, c, scanner := testServerAuthenticated(t, &backend{resets: resets}, server.WithEnableCHUNKING(true))
+			expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+			expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+			_, _ = io.WriteString(c, line+"\r\nPart1\nBDAT 6 LAST\r\nPart2\n")
+			requirePrefix(t, readReply(t, c, scanner), "501 ")
+			require.Equal(t, "503 5.5.1 Bad sequence of commands", readReply(t, c, scanner))
+			require.False(t, <-resets, "Session.Reset after the malformed chunk")
+
+			// The connection is in sync: a new transaction works.
+			expect(t, c, scanner, "NOOP", "250 2.0.0")
+			expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+			expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+			_, _ = io.WriteString(c, "BDAT 5 LAST\r\nWhole")
+			requirePrefix(t, readReply(t, c, scanner), "250 ")
+			require.Len(t, be.messages, 1)
+			require.Equal(t, "Whole", string(be.messages[0].Data))
+		})
+	}
+}
+
+// Without CHUNKING a malformed BDAT is only rejected, it doesn't end the
+// transaction: DATA after it sends the message.
+func TestServerBdatMalformedWithoutChunkingKeepsTransaction(t *testing.T) {
+	resets := make(chan bool, 4)
+	be, _, c, scanner := testServerAuthenticated(t, &backend{resets: resets}, server.WithEnableCHUNKING(false))
+	expect(t, c, scanner, "MAIL FROM:<root@nsa.gov>", "250 ")
+	expect(t, c, scanner, "RCPT TO:<root@gchq.gov.uk>", "250 ")
+
+	_, _ = io.WriteString(c, "BDAT 6 FIRST\r\nPart1\n")
+	requirePrefix(t, readReply(t, c, scanner), "501 ")
+	select {
+	case <-resets:
+		require.Fail(t, "Session.Reset after a BDAT without CHUNKING")
+	default:
+	}
+
+	expect(t, c, scanner, "DATA", "354 ")
+	expect(t, c, scanner, "Hello\r\n.", "250 ")
+	require.Len(t, be.messages, 1)
+}
+
+// A bare BDAT after a rejected chunk ends the uncounted pipeline (lastBdat
+// treats it as malformed), it doesn't look at the BDAT line before it: the
+// next rejected chunk is counted for WithMaxErrors.
+func TestServerBdatBareLineEndsUncountedPipeline(t *testing.T) {
+	_, _, c, scanner := testServerAuthenticated(t, nil, server.WithEnableCHUNKING(true), server.WithMaxErrors(2))
+
+	_, _ = io.WriteString(c, "BDAT 5\r\nabcde")
+	requirePrefix(t, readReply(t, c, scanner), "503 ")    // counted: 1
+	requirePrefix(t, send(t, c, scanner, "BDAT"), "501 ") // in the pipeline: uncounted
+	_, _ = io.WriteString(c, "BDAT 5\r\nabcde")
+	requirePrefix(t, readReply(t, c, scanner), "503 ") // counted: 2
+	requirePrefix(t, readReply(t, c, scanner), "421 ")
+}

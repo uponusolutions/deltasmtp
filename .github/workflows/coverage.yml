@@ -20,6 +20,12 @@ jobs:
           cache-dependency-path: go.sum
       - name: generate test coverage
         run: go test ./... -tags cover -coverprofile=./cover.out -covermode=atomic -coverpkg=./...
+      - name: test otelsmtp
+        working-directory: otelsmtp
+        run: go test ./...
+      - name: vet the otel example
+        working-directory: examples/otel
+        run: go vet ./...
       - name: generate html
         if: github.ref == 'refs/heads/main'
         run: |

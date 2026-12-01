@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -25,6 +24,9 @@ type closeError struct {
 }
 
 func (e *closeError) Error() string { return e.msg }
+
+// Is makes a closeError match ErrLimitExceeded.
+func (*closeError) Is(target error) bool { return target == ErrLimitExceeded }
 
 var (
 	// errMessageTooLarge is returned by the DATA and BDAT handlers if the message
@@ -67,6 +69,9 @@ const (
 // Conn is a connection inside a smtp server.
 type Conn struct {
 	ctx context.Context
+	// The context returned by Observer.ConnStart, nil if the connection isn't
+	// observed (anymore), see close.
+	observed context.Context
 
 	conn     net.Conn
 	receiver *smtpreader.Receiver
@@ -74,7 +79,11 @@ type Conn struct {
 
 	deadline deadline.Renewer // command deadline of conn
 
-	state state
+	state        state
+	bdatRejected bool // the last command was a rejected BDAT, see reject; next to state, it takes its padding
+	panicked     bool // the session panicked, see recoverPanic; in the padding of state as well
+	// Rejected BDATs not counted for WithMaxErrors since the last counted one, see reject.
+	uncountedBdats uint8
 
 	server *Server
 
@@ -83,13 +92,15 @@ type Conn struct {
 	tx      Envelope     // current mail transaction, From and MailOptions set by MAIL
 	rcpts   [4]Recipient // initial backing array of tx.Rcpts, saves an allocation
 
-	transactions int  // MAIL commands in this session (RFC 9422 MAILMAX)
-	errors       int  // rejected commands since the last accepted recipient or message
-	authErrors   int  // rejected AUTH commands in this session, never reset (see WithMaxErrors)
-	bdatRejected bool // the last command was a rejected BDAT, see reject
+	transactions int // MAIL commands in this session (RFC 9422 MAILMAX)
+	errors       int // rejected commands since the last accepted recipient or message
+	authErrors   int // rejected AUTH commands in this session, never reset (see WithMaxErrors)
 
 	data     messageReader // reads the message of DATA or BDAT
 	bdatLine string        // the last BDAT command line, see commandLine
+
+	// Measures the transfer of a message, nil until the first observed message.
+	timer *messageTimer
 }
 
 // clientState holds what the server knows about the client. It is discarded
@@ -110,15 +121,17 @@ func (c *Conn) resetTx() {
 
 // run loops until an error occurs (quit for example). A handler writes a
 // positive reply itself, a returned rejection (a negative *deltasmtp.StatusError)
-// is written as reply and the session goes on, any other error ends it.
-func (c *Conn) run() error {
+// is written as reply and the session goes on, any other error ends it. cmd is
+// the command that ended the session, "" if none was read.
+func (c *Conn) run() (cmd string, err error) {
 	// e.g. after the implicit TLS handshake its deadline is still set
 	c.renewDeadline()
 	c.writeStatus(c.server.greeting)
 
 	for {
 		c.renewDeadline()
-		cmd, arg, err := c.nextCommand()
+		var arg string
+		cmd, arg, err = c.nextCommand()
 		if err == nil {
 			err = c.handle(cmd, arg)
 		}
@@ -126,7 +139,7 @@ func (c *Conn) run() error {
 		c.bdatRejected = false
 		if err != nil {
 			if err = c.reject(cmd, err, afterRejectedBdat); err != nil {
-				return err
+				return cmd, err
 			}
 		}
 	}
@@ -141,15 +154,26 @@ func (c *Conn) reject(cmd string, err error, afterRejectedBdat bool) error {
 		return err
 	}
 	_ = c.reply(smtpErr.Status())
+	if o := c.server.observer; o != nil {
+		o.Rejected(c.ctx, c, cmd, smtpErr)
+	}
 	if smtpErr.Code == 421 {
 		// RFC 5321 section 3.8: the server closes the connection after 421.
 		return errClosing
 	}
-	c.bdatRejected = cmd == "BDAT"
+	// RFC 3030: the server accepts and discards the BDAT chunks a client
+	// pipelined after a rejected one, they aren't counted. The pipeline ends
+	// with the LAST chunk and at most maxUncountedBdats chunks are uncounted,
+	// so a client can't send rejected chunks endlessly.
+	if afterRejectedBdat {
+		c.uncountedBdats++
+	} else {
+		c.uncountedBdats = 0
+	}
+	c.bdatRejected = cmd == "BDAT" && !c.lastBdat() && c.uncountedBdats < maxUncountedBdats
 
 	// Not counted: recipients over the limit (the client sends them later), and
-	// the BDAT chunks a client pipelined after a rejected one (RFC 3030: the
-	// server accepts and discards them).
+	// the pipelined BDAT chunks.
 	if _, uncounted := err.(uncountedError); uncounted || afterRejectedBdat { //nolint:errorlint // returned unwrapped
 		return nil
 	}
@@ -161,6 +185,19 @@ func (c *Conn) reject(cmd string, err error, afterRejectedBdat bool) error {
 		return errTooManyErrors
 	}
 	return nil
+}
+
+// maxUncountedBdats is the number of BDAT chunks pipelined after a rejected one
+// that aren't counted for WithMaxErrors, a client pipelines a few at most.
+const maxUncountedBdats = 32
+
+// lastBdat reports whether the last BDAT command line had LAST, or was malformed.
+func (c *Conn) lastBdat() bool {
+	if len(c.bdatLine) <= len("BDAT ") { // e.g. "BDAT" without a chunk
+		return true
+	}
+	_, last, err := smtpreader.BdatArg(c.bdatLine[len("BDAT "):])
+	return last || err != nil
 }
 
 // nextCommand reads the next line and parses it.
@@ -207,7 +244,8 @@ func (c *Conn) commandLine(b []byte) string {
 	}
 
 	line := string(b)
-	if len(line) > 5 && strings.EqualFold(line[:5], "BDAT ") {
+	// A bare "BDAT" too: lastBdat must not look at an older BDAT line then.
+	if len(line) >= 4 && strings.EqualFold(line[:4], "BDAT") && (len(line) == 4 || line[4] == ' ') {
 		c.bdatLine = line
 	}
 	return line
@@ -328,40 +366,6 @@ func (c *Conn) Server() *Server {
 	return c.server
 }
 
-// close closes the connection and the session, err is the reason, nil for a
-// regular end (e.g. QUIT), logged at level. Failing to close the connection is
-// logged as error.
-func (c *Conn) close(err error, level slog.Level) {
-	c.logger().DebugContext(c.ctx, "connection is closing")
-
-	// flush any pending data from writer before closing connection, the
-	// writer is gone if the connection was closed before
-	if c.sender != nil {
-		_ = c.sender.Flush()
-	}
-
-	// Already closed e.g. by Server.Close or after a failed write, not a failure.
-	if closeErr := c.conn.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-		level = slog.LevelError
-		if err == nil {
-			err = closeErr
-		} else {
-			err = errors.Join(err, closeErr)
-		}
-	}
-
-	if err != nil {
-		c.logger().Log(c.ctx, level, "connection closed", slog.Any("err", err))
-	}
-
-	// Cleared first: if Close panics, the recover of handleConn calls close
-	// again, Close must not run (and panic) a second time.
-	if session := c.session; session != nil {
-		c.session = nil
-		session.Close(c.ctx, err)
-	}
-}
-
 // TLSConnectionState returns the connection's TLS connection state.
 // Zero values are returned if the connection doesn't use TLS.
 func (c *Conn) TLSConnectionState() (tls.ConnectionState, bool) {
@@ -409,124 +413,15 @@ func (c *Conn) handleRSET() error {
 	return c.reply(deltasmtp.Reset)
 }
 
-// handleError sends the last reply for err and closes the connection.
-func (c *Conn) handleError(err error) {
-	// e.g. after a timeout the deadline is over, the reply needs a new one
-	c.renewDeadline()
-
-	reply, level, reason := closeReply(err)
-	if reply != nil {
-		c.writeStatus(reply)
-	}
-	c.close(reason, level)
-}
-
-// closeReply returns the last reply before the connection is closed after err,
-// nil for none, and the reason the session ends (see Session.Close) with its
-// log level. The client's doing (it disconnected, timed out or exceeded a
-// limit) isn't an error of the server, it is logged at slog.LevelInfo.
-func closeReply(err error) (*deltasmtp.Status, slog.Level, error) {
-	if limit, ok := errors.AsType[*closeError](err); ok {
-		return limit.reply.Status(), slog.LevelInfo, err
-	}
-	if outOfSync, ok := errors.AsType[smtpreader.OutOfSyncError](err); ok {
-		return outOfSync.Status(), slog.LevelInfo, err
-	}
-	if neterr, ok := errors.AsType[net.Error](err); ok && neterr.Timeout() {
-		return deltasmtp.ErrIdleTimeout.Status(), slog.LevelInfo, fmt.Errorf("idle timeout: %w", err)
-	}
-	switch {
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
-		return nil, slog.LevelInfo, fmt.Errorf("connection closed unexpectedly: %w", err)
-	case errors.Is(err, errClosing):
-		return nil, slog.LevelInfo, nil
-	case errors.Is(err, errQuit):
-		return deltasmtp.Quit, slog.LevelInfo, nil
-	case errors.Is(err, deltasmtp.ErrTooLongLine):
-		return deltasmtp.ErrCommandLineTooLong.Status(), slog.LevelInfo, errors.New("line too long")
-	default:
-		return deltasmtp.ErrConnection.Status(), slog.LevelError, fmt.Errorf("unknown error: %w", err)
-	}
-}
-
 func (c *Conn) logger() *slog.Logger {
-	// The session is nil if it couldn't be created or is already closed.
-	if s, ok := c.session.(LoggerSession); ok {
+	// The session is nil if it couldn't be created or is already closed. After
+	// a panic it isn't asked: Logger may be what panicked.
+	if s, ok := c.session.(LoggerSession); ok && !c.panicked {
 		if logger := s.Logger(c.ctx); logger != nil {
 			return logger
 		}
 	}
 	return c.server.logger
-}
-
-// reply writes the positive reply to a command with a fresh deadline, e.g.
-// after a DATA or BDAT transfer, and returns nil.
-func (c *Conn) reply(status *deltasmtp.Status) error {
-	c.renewDeadline()
-	c.writeStatus(status)
-	return nil
-}
-
-func (c *Conn) writeStatus(status *deltasmtp.Status) {
-	c.logger().LogAttrs(c.ctx, slog.LevelDebug, "write status", slog.Any("status", status))
-
-	_, err := status.WriteTo(c.sender)
-	c.flushReply(err)
-}
-
-// writeOK writes the single line reply "250 2.0.0 " followed by the parts of
-// text. Unlike writeStatus it needs neither a Status nor the joined text, the
-// replies to MAIL and RCPT, which name the address, don't allocate.
-func (c *Conn) writeOK(text ...string) {
-	// Like reply, the reply gets a fresh deadline after
-	// the session handled the command.
-	c.renewDeadline()
-
-	if logger := c.logger(); logger.Enabled(c.ctx, slog.LevelDebug) {
-		logger.LogAttrs(c.ctx, slog.LevelDebug, "write status",
-			slog.Any("status", deltasmtp.NewStatus(250, deltasmtp.EnhancedCode{2, 0, 0}, strings.Join(text, ""))))
-	}
-
-	b := append(c.sender.AvailableBuffer(), "250 2.0.0 "...)
-	for _, t := range text {
-		b = append(b, t...)
-	}
-	b = append(b, '\r', '\n')
-
-	_, err := c.sender.Write(b)
-	c.flushReply(err)
-}
-
-// flushReply finishes writing a reply, err is the error of writing it.
-func (c *Conn) flushReply(err error) {
-	// PIPELINING (RFC 2920): if the next command is buffered already, the client
-	// doesn't wait for this reply, it is sent with the reply to a later command.
-	if err == nil && c.receiver.Buffered() == 0 {
-		err = c.sender.Flush()
-	}
-
-	// A failed write (e.g. write timeout) loses the reply, the session can't go on.
-	// Closing the connection makes the next read fail and ends the session.
-	if err != nil {
-		_ = c.conn.Close()
-	}
-}
-
-// newStatusError returns err if it is a rejection, otherwise it logs err and returns status.
-func (c *Conn) newStatusError(status *deltasmtp.StatusError, err error) *deltasmtp.StatusError {
-	if smtpErr, ok := rejection(err); ok {
-		return smtpErr
-	}
-	c.logger().ErrorContext(c.ctx, status.Status().Text(), slog.Any("err", err))
-	return status
-}
-
-// rejection returns err as reply if it is a *deltasmtp.StatusError with a negative
-// reply. A positive one returned as error isn't a rejection, it is handled like
-// any other error.
-func rejection(err error) (*deltasmtp.StatusError, bool) {
-	smtpErr, ok := errors.AsType[*deltasmtp.StatusError](err)
-	return smtpErr, ok && smtpErr.Code >= 400
 }
 
 // renewDeadline renews the deadline to at least now plus the command timeout,
@@ -551,11 +446,17 @@ func (c *Conn) reset() error {
 
 	c.resetTx()
 
-	ctx, err := c.session.Reset(c.ctx, c.state == stateUpgrade)
+	upgrade := c.state == stateUpgrade
+	ctx, err := c.session.Reset(c.ctx, upgrade)
 	// A session returning an error usually returns a nil context with it, which must not
 	// replace the one used by Close and the logging.
 	if ctx != nil {
 		c.ctx = ctx
+	}
+	if upgrade && err == nil {
+		// Reported once per upgrade: a RSET before the EHLO after STARTTLS
+		// reports it, the EHLO doesn't reset again.
+		c.state = stateInit
 	}
 	return err
 }

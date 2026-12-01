@@ -6,6 +6,8 @@ test:
 race:
 	go test  ./... -race
 	go test ./benchmark -run '^TestMailerAllocs$$' -count=1
+	cd otelsmtp && go test ./... -race
+	cd examples/otel && go vet ./...
 
 cover:
 	go test ./... -tags cover -race -coverprofile=coverage.out
@@ -22,6 +24,8 @@ GO_FILES = $(shell git ls-files --cached --others --exclude-standard '*.go' ':!:
 lint:
 	echo "Linting go"
 	go tool -modfile=go.tool.mod golangci-lint run
+	cd otelsmtp && go tool -modfile=../go.tool.mod golangci-lint run
+	cd examples/otel && go tool -modfile=../../go.tool.mod golangci-lint run
 	out=$$(go tool -modfile=go.gopls.mod gopls check -severity=hint $(GO_FILES)) && \
 		if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 

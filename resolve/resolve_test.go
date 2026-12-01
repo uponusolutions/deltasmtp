@@ -247,3 +247,45 @@ func TestLookupKeepsRecords(t *testing.T) {
 	require.Equal(t, [][]string{{"primary.example:25"}, {"backup.example:25"}}, got)
 	require.Equal(t, "backup.example.", records[0].Host, "the slice of the DNS is unchanged")
 }
+
+// An internationalized domain is looked up as A-labels, in any form it shares
+// the lookup of its A-labels. An invalid one fails permanently, once.
+func TestRecipientsIDN(t *testing.T) {
+	dns := &fakeDNS{
+		mx:    map[string][]*net.MX{"xn--bcher-kva.de": {{Host: "mx.xn--bcher-kva.de", Pref: 1}}},
+		hosts: map[string][]string{"xn--mller-kva.de": {"192.0.2.1"}},
+	}
+	res, err := New(dns).Recipients(t.Context(), []string{
+		"bob@bücher.de", "alice@BÜCHER.de", "carol@xn--bcher-kva.de", "dave@müller.de", "eve@ü-.de",
+		"frank@Ü-.de",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []Server{
+		{
+			Addresses: [][]string{{"mx.xn--bcher-kva.de:25"}},
+			Rcpts:     []string{"bob@bücher.de", "alice@BÜCHER.de", "carol@xn--bcher-kva.de"},
+		},
+		{Addresses: [][]string{{"xn--mller-kva.de:25"}}, Rcpts: []string{"dave@müller.de"}}, // implicit MX
+	}, res.Servers)
+	require.Len(t, res.Failures, 1)
+	// The recipients of an invalid domain share one failure, like the ones of
+	// a domain without mail server.
+	require.Equal(t, []string{"eve@ü-.de", "frank@Ü-.de"}, res.Failures[0].Rcpts)
+	require.ErrorIs(t, res.Failures[0].Error, ErrInvalidDomain)
+	require.True(t, res.Failures[0].Permanent())
+
+	addrs, err := New(dns).Lookup(t.Context(), "bücher.de")
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"mx.xn--bcher-kva.de:25"}}, addrs)
+	_, err = New(dns).Lookup(t.Context(), "ü-.de")
+	require.ErrorIs(t, err, ErrInvalidDomain)
+}
+
+// "user@" has no domain part like "user", it isn't looked up.
+func TestRecipientsEmptyDomain(t *testing.T) {
+	res, err := New(&fakeDNS{}).Recipients(t.Context(), []string{"user@"})
+	require.NoError(t, err)
+	require.Len(t, res.Failures, 1)
+	require.ErrorIs(t, res.Failures[0].Error, ErrNoDomain)
+	require.True(t, res.Failures[0].Permanent())
+}

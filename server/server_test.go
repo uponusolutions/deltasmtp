@@ -85,6 +85,33 @@ func TestServerPanicRecover(t *testing.T) {
 	expect(t, c, scanner, "MAIL FROM:<alice@wonderland.book>", "421 ")
 }
 
+// A panic of Session.Logger is recovered like any panic of the session, the
+// logger of the server logs it.
+func TestServerPanicRecoverLogger(t *testing.T) {
+	var log bytes.Buffer
+	be, s, c, scanner := testServerGreeted(t, nil, server.WithLogger(slog.New(slog.NewTextHandler(&log, nil))))
+	be.panicOnLogger = true
+
+	expect(t, c, scanner, "NOOP", "421 ")
+	requireClosedWithin(t, c, 5*time.Second)
+	require.NoError(t, s.Shutdown(context.Background())) // waits for the connection
+	require.Contains(t, log.String(), "logger boom")
+}
+
+// A panic of Session.Close while recovering a panic is recovered too.
+func TestServerPanicRecoverClose(t *testing.T) {
+	var log bytes.Buffer
+	be, s, c, scanner := testServerAuthenticated(t, &backend{panicOnClose: true},
+		server.WithLogger(slog.New(slog.NewTextHandler(&log, nil))))
+	be.panicOnMail = true
+
+	expect(t, c, scanner, "MAIL FROM:<alice@wonderland.book>", "421 ")
+	requireClosedWithin(t, c, 5*time.Second)
+	require.NoError(t, s.Shutdown(context.Background()))
+	require.Contains(t, log.String(), "Everything is on fire!")
+	require.Contains(t, log.String(), "close boom")
+}
+
 func TestServerShutdown(t *testing.T) {
 	_, s, c, _ := testServerGreeted(t, nil)
 

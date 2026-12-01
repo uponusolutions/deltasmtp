@@ -83,13 +83,17 @@ type Config struct {
 	// Size of the write buffer, defaults to 32 KiB.
 	writerSize int
 
-	// Use chunking (BDAT) if the server supports it, defaults to true.
-	chunking bool
-
 	// Size of the buffer used for chunking if the message size is unknown,
 	// defaults to 2 MiB. Every full buffer is sent as one chunk.
 	// A zero or negative value disables buffering.
 	chunkingBufferSize int
+
+	// Observes the connections, nil for none. A pointer keeps Client in its
+	// allocation size class, the interface would make it 8 bytes larger.
+	observer *Observer
+
+	// Use chunking (BDAT) if the server supports it, defaults to true.
+	chunking bool
 
 	// Use pipelining (RFC 2920) if the server supports it, defaults to true.
 	pipelining bool
@@ -146,7 +150,8 @@ func WithTLSHandshakeTimeout(tlsHandshakeTimeout time.Duration) Option {
 
 // WithLocalName sets the name sent with EHLO and HELO (a domain or an address
 // literal, RFC 5321 section 4.1.1.1), it must not be empty or contain CR or LF:
-// Hello fails then. Defaults to "localhost".
+// Hello fails then. An internationalized domain is sent as A-labels, an invalid
+// one fails Hello (ErrRefused). Defaults to "localhost".
 func WithLocalName(localName string) Option {
 	return func(c *Config) {
 		c.localName = localName
@@ -205,7 +210,7 @@ func WithEnablePIPELINING(enabled bool) Option {
 }
 
 // WithReaderSize sets the size of the read buffer, it holds the replies of
-// the server. Defaults to 4 KiB, zero uses 4 KiB.
+// the server. Defaults to 4 KiB, zero or negative uses 4 KiB.
 func WithReaderSize(readerSize int) Option {
 	return func(c *Config) {
 		c.readerSize = readerSize
@@ -213,7 +218,7 @@ func WithReaderSize(readerSize int) Option {
 }
 
 // WithWriterSize sets the size of the write buffer, commands and the message
-// are written through it. Defaults to 32 KiB, zero uses 4 KiB.
+// are written through it. Defaults to 32 KiB, zero or negative uses 4 KiB.
 //
 // It is allocated for every connection. A larger buffer means fewer writes
 // for a message sent with DATA.

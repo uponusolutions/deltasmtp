@@ -33,7 +33,7 @@ func NewReceiver(
 	maxResponseLines int,
 ) *Receiver {
 	// No cmp.Or, it pushes NewReceiver over the inlining budget.
-	if readerSize == 0 {
+	if readerSize <= 0 {
 		readerSize = 4096 // default
 	}
 

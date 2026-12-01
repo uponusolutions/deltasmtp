@@ -3,8 +3,11 @@ package tester
 import (
 	"bufio"
 	"crypto/tls"
+	"errors"
+	"io"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,8 +19,8 @@ type FakeHandler func(s *FakeSession, line string) bool
 // FakeServer is a scripted SMTP server for client tests. It records every
 // received command line (message content excluded) and answers with a default
 // reply unless a handler for the verb is set: EHLO/HELO advertise Extensions,
-// DATA consumes the message, QUIT closes the connection and everything else
-// gets 250.
+// DATA and BDAT consume the message (chunk), QUIT closes the connection and
+// everything else gets 250.
 type FakeServer struct {
 	Extensions []string               // advertised in the EHLO reply
 	Handlers   map[string]FakeHandler // keyed by upper case verb, e.g. "STARTTLS"
@@ -50,6 +53,23 @@ func (s *FakeSession) ReadMessage() error {
 			return nil
 		}
 	}
+}
+
+// errFakeBdatSize is returned by ReadChunk for a BDAT line without a valid size.
+var errFakeBdatSize = errors.New("tester: BDAT without a valid chunk size")
+
+// ReadChunk consumes the chunk of the BDAT command line, e.g. "BDAT 42 LAST".
+func (s *FakeSession) ReadChunk(line string) error {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return errFakeBdatSize
+	}
+	size, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil || size < 0 {
+		return errFakeBdatSize
+	}
+	_, err = io.CopyN(io.Discard, s.r, size)
+	return err
 }
 
 // Abort closes the connection with a TCP RST instead of a FIN, like a firewall
@@ -146,6 +166,13 @@ func (f *FakeServer) serve(s *FakeSession) {
 				return
 			}
 			s.Reply("250 queued")
+		case "BDAT":
+			// The chunk isn't a command line: read as commands it would put
+			// the session out of sync.
+			if s.ReadChunk(line) != nil {
+				return
+			}
+			s.Reply("250 ok")
 		case "QUIT":
 			s.Reply("221 bye")
 			return

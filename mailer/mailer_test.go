@@ -513,3 +513,13 @@ func TestSendAdvancedTooManyOptions(t *testing.T) {
 		[]*deltasmtp.RcptOptions{nil, nil}, "Subject: x\r\n\r\nx\r\n")
 	require.EqualError(t, err, "more recipient options than recipients")
 }
+
+// Without recipients Send and Mailer.Send return ErrNoRecipients, nothing is
+// sent: also with server addresses, where Send used to report success.
+func TestSendNoRecipients(t *testing.T) {
+	res, err := Send(t.Context(), "a@example.org", nil, "Subject: x\r\n\r\nx\r\n", WithServerAddresses("127.0.0.1:1"))
+	require.ErrorIs(t, err, ErrNoRecipients)
+	require.Empty(t, res.Failures)
+	_, err = New().Send(t.Context(), "a@example.org", []string{}, "Subject: x\r\n\r\nx\r\n")
+	require.ErrorIs(t, err, ErrNoRecipients)
+}

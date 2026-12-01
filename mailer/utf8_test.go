@@ -98,3 +98,39 @@ func TestVerifyUTF8Unsupported(t *testing.T) {
 	require.ErrorContains(t, v.Verify(t.Context(), "jösé@external.com"), "550 5.6.8")
 	assert.True(t, v.Active())
 }
+
+// A server without SMTPUTF8 gets an internationalized domain as A-labels, with
+// SMTPUTF8 the addresses are sent unchanged.
+func TestSendIDN(t *testing.T) {
+	for _, tc := range []struct {
+		utf8       bool
+		from, rcpt string
+	}{
+		{false, "alice@xn--bcher-kva.de", "bob@xn--mller-kva.de"},
+		{true, "alice@bücher.de", "bob@müller.de"},
+	} {
+		var from, rcpt atomic.Value
+		be := testserver.NewBackend()
+		be.Mail = func(_ context.Context, f string, _ *deltasmtp.MailOptions) error {
+			from.Store(f)
+			return nil
+		}
+		be.Rcpt = func(_ context.Context, r string, _ *deltasmtp.RcptOptions) error {
+			rcpt.Store(r)
+			return nil
+		}
+		s := testserver.Standard(serverBase, server.WithBackend(be), server.WithEnableSMTPUTF8(tc.utf8))
+		l, err := s.Listen()
+		require.NoError(t, err)
+		go func() { _ = s.Serve(context.Background(), l) }()
+		t.Cleanup(func() { _ = s.Close() })
+
+		c := New(withTestServer(l.Addr().String()))
+		t.Cleanup(func() { _ = c.Terminate() })
+		res, err := c.Send(t.Context(), "alice@bücher.de", []string{"bob@müller.de"}, "Subject: a\r\n\r\nbody\r\n")
+		require.NoError(t, err)
+		require.NoError(t, res.Err())
+		assert.Equal(t, tc.from, from.Load())
+		assert.Equal(t, tc.rcpt, rcpt.Load())
+	}
+}

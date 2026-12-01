@@ -161,6 +161,12 @@ func (d *Bdat) read(b []byte) (int, error) {
 	return n, err
 }
 
+// Received returns the bytes of the message read so far, a skipped chunk
+// (see skipChunk) isn't counted.
+func (d *Bdat) Received() int64 {
+	return d.bytesReceived
+}
+
 // skipChunk skips the chunk of a BDAT command rejected with err (see BdatArg)
 // and returns err. The chunk is on the wire, read as commands it would put the
 // connection out of sync. Like a chunk that is read, it counts for the maximum

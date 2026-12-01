@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/uponusolutions/deltasmtp"
+	"github.com/uponusolutions/deltasmtp/internal/idn"
 )
 
 // DNS is the part of *net.Resolver the Resolver needs.
@@ -44,8 +45,13 @@ var (
 	// ErrNoMailServer is the error of a recipient whose domain has no mail server:
 	// it doesn't exist, has neither MX records nor a public address, or a null MX.
 	ErrNoMailServer error = permanentError("no mail server found")
-	// ErrNoDomain is the error of a recipient without domain part.
+	// ErrNoDomain is the error of a recipient without domain part, e.g. "user"
+	// or "user@".
 	ErrNoDomain error = permanentError("no domain part")
+	// ErrInvalidDomain is the error of a recipient whose domain is an invalid
+	// internationalized domain name, e.g. with a character not allowed in
+	// domains: it has no ASCII form (A-labels, RFC 5890) to look up.
+	ErrInvalidDomain error = permanentError("invalid domain")
 )
 
 // permanentError is a resolve error retrying can't fix, see deltasmtp.Failure.Permanent.
@@ -57,8 +63,8 @@ func (e permanentError) Error() string { return string(e) }
 func (permanentError) Permanent() bool { return true }
 
 // Result contains the servers of the resolved recipients and the failures of
-// the others: permanent ones match ErrNoMailServer or ErrNoDomain, temporary
-// ones are the errors of failed DNS lookups.
+// the others: permanent ones match ErrNoMailServer, ErrNoDomain or
+// ErrInvalidDomain, temporary ones are the errors of failed DNS lookups.
 type Result struct {
 	Servers  []Server
 	Failures deltasmtp.Failures
@@ -96,10 +102,11 @@ type cache struct {
 }
 
 // Recipients resolves the smtp servers for specific recipients and groups them.
-// Recipients that can't be resolved are failures in the result: permanent ones
-// (ErrNoMailServer, ErrNoDomain) and temporary ones for a failed DNS lookup, e.g.
-// the network is offline or the DNS server doesn't respond. The error joins the
-// failed lookups, the other recipients are resolved nevertheless.
+// Recipients that can't be resolved are failures in the result, grouped by
+// domain: permanent ones (ErrNoMailServer, ErrNoDomain, ErrInvalidDomain) and
+// temporary ones for a failed DNS lookup, e.g. the network is offline or the DNS
+// server doesn't respond. The error joins the failed lookups, the other
+// recipients are resolved nevertheless.
 func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error) {
 	res := Result{}
 	domainToServer := map[string]cache{}
@@ -107,13 +114,21 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 
 	for _, rcpt := range rcpts {
 		_, domain, found := strings.CutLast(rcpt, "@")
-		if !found {
+		if !found || domain == "" { // e.g. "user@"
 			res.addError(rcpt, fmt.Errorf("%w in %s", ErrNoDomain, rcpt))
 			continue
 		}
 		// Domains are case-insensitive (RFC 5321 section 2.4), one lookup per
-		// domain. ToLower doesn't allocate for a lower case domain.
+		// domain. ToLower doesn't allocate for a lower case domain, nor
+		// ToASCII for an ASCII one. An internationalized domain is looked up
+		// as A-labels ("bücher.de" is "xn--bcher-kva.de"). An invalid domain
+		// is cached as it is, its recipients share a failure: it isn't ASCII,
+		// it can't collide with A-labels.
 		domain = strings.ToLower(domain)
+		ascii, invalid := idn.ToASCII(domain)
+		if invalid == nil {
+			domain = ascii
+		}
 
 		c, ok := domainToServer[domain]
 		if ok {
@@ -122,6 +137,11 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 			} else {
 				res.Servers[c.index].Rcpts = append(res.Servers[c.index].Rcpts, rcpt)
 			}
+			continue
+		}
+		if invalid != nil {
+			err := fmt.Errorf("%w %s: %w", ErrInvalidDomain, domain, invalid)
+			domainToServer[domain] = cache{index: res.addError(rcpt, err), err: err}
 			continue
 		}
 
@@ -155,7 +175,9 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 // Without MX records the domain itself is the mail server if it has an address
 // (implicit MX, RFC 5321 section 5.1). It returns nil, nil if the domain doesn't
 // exist, has neither MX records nor an address, or has a null MX (RFC 7505, the
-// domain accepts no mail). An error means the DNS request failed.
+// domain accepts no mail). An error means the DNS request failed, or matches
+// ErrInvalidDomain for an internationalized domain without ASCII form; one is
+// looked up as A-labels, e.g. "bücher.de" as "xn--bcher-kva.de".
 //
 // The implicit MX is refused for an address literal (e.g. "10.0.0.1" or
 // "[10.0.0.1]") and for a domain with a loopback, private, link-local or
@@ -164,6 +186,11 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 // when connecting. To keep a sender off internal networks, refuse the addresses
 // when connecting with client.WithDialControl (see mailer.WithBasic).
 func (r Resolver) Lookup(ctx context.Context, domain string) ([][]string, error) {
+	ascii, err := idn.ToASCII(domain)
+	if err != nil {
+		return nil, fmt.Errorf("%w %s: %w", ErrInvalidDomain, domain, err)
+	}
+	domain = ascii
 	mxs, err := r.dns.LookupMX(ctx, domain)
 	// With malformed records net.Resolver returns the valid ones and an error.
 	if err != nil && !isNotFound(err) && len(mxs) == 0 {

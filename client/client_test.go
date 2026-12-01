@@ -38,9 +38,9 @@ func TestBasic(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, c.helo())
-	require.Error(t, c.ehlo(), "expected first EHLO to fail")
-	require.NoError(t, c.ehlo())
+	require.NoError(t, c.helo(c.cfg.localName))
+	require.Error(t, c.ehlo(c.cfg.localName), "expected first EHLO to fail")
+	require.NoError(t, c.ehlo(c.cfg.localName))
 
 	args, ok := c.Extension("aUtH")
 	require.True(t, ok, "expected AUTH supported")
@@ -390,7 +390,7 @@ func TestTLSConnState(t *testing.T) {
 // TestClientEhloCaseInsensitive checks that EHLO keywords are matched case-insensitively.
 func TestClientEhloCaseInsensitive(t *testing.T) {
 	c, _ := fakeClient("250-hello\r\n250-pipelining\r\n250 Size 100\r\n")
-	require.NoError(t, c.ehlo())
+	require.NoError(t, c.ehlo(c.cfg.localName))
 	require.True(t, c.PipeliningActive())
 	size, ok := c.MaxMessageSize()
 	require.True(t, ok)
@@ -506,20 +506,20 @@ func TestClientMaxResponseLines(t *testing.T) {
 
 	t.Run("default", func(t *testing.T) {
 		c, _ := fakeClient(ehlo(defaultMaxResponseLines + 1))
-		require.ErrorIs(t, c.ehlo(), smtpreader.ErrTooManyResponseLines)
+		require.ErrorIs(t, c.ehlo(c.cfg.localName), smtpreader.ErrTooManyResponseLines)
 
 		c, _ = fakeClient(ehlo(defaultMaxResponseLines))
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 	})
 
 	t.Run("configured", func(t *testing.T) {
 		c, _ := fakeClient(ehlo(5), WithMaxResponseLines(4))
-		require.ErrorIs(t, c.ehlo(), smtpreader.ErrTooManyResponseLines)
+		require.ErrorIs(t, c.ehlo(c.cfg.localName), smtpreader.ErrTooManyResponseLines)
 	})
 
 	t.Run("disabled", func(t *testing.T) {
 		c, _ := fakeClient(ehlo(10*defaultMaxResponseLines), WithMaxResponseLines(0))
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 	})
 }
 
@@ -547,7 +547,7 @@ func TestClientProtocolErrorCloses(t *testing.T) {
 	connect := func(t *testing.T, server string, opts ...Option) *Client {
 		t.Helper()
 		c, _ := fakeClient(server, opts...)
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 		return c
 	}
 	requireClosed := func(t *testing.T, c *Client, err error) {

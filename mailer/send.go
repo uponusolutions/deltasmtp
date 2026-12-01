@@ -82,9 +82,28 @@ func (c *Mailer) SendAdvanced[M Message](
 	rcpts []string,
 	rcptsOptions []*deltasmtp.RcptOptions,
 	msg M,
+) (Report, error) {
+	if c.cfg.observer == nil {
+		return c.sendAdvanced(ctx, from, mailOptions, rcpts, rcptsOptions, msg)
+	}
+	o := *c.cfg.observer
+	ctx = o.SendStart(ctx, c, from, rcpts)
+	res, err := c.sendAdvanced(ctx, from, mailOptions, rcpts, rcptsOptions, msg)
+	o.SendEnd(ctx, c, res, err)
+	return res, err
+}
+
+// sendAdvanced is SendAdvanced without the observer.
+func (c *Mailer) sendAdvanced[M Message](
+	ctx context.Context,
+	from string,
+	mailOptions deltasmtp.MailOptions,
+	rcpts []string,
+	rcptsOptions []*deltasmtp.RcptOptions,
+	msg M,
 ) (res Report, err error) {
 	if len(rcpts) < 1 {
-		return res, errors.New("no recipients")
+		return res, ErrNoRecipients
 	}
 	if len(rcptsOptions) > len(rcpts) {
 		// Parallel slices, a longer one is a mistake of the caller: the
@@ -107,10 +126,13 @@ func (c *Mailer) SendAdvanced[M Message](
 		if err != nil {
 			return res.fail(rcpts, nil, err)
 		}
-		t := transaction{c: c, rcpts: rcpts}
+		t := transaction{c: c, rcpts: rcpts, timed: c.cfg.observer != nil}
 		stop := c.client.CloseOnDone(ctx)
 		status, err := t.send(from, mailOptions, rcptsOptions, body)
 		err = c.unwatch(ctx, stop, err)
+		if tr := t.transfer; tr.done {
+			(*c.cfg.observer).Transferred(ctx, c, tr.size, tr.transfer, tr.reply, tr.err)
+		}
 		res.Failures = append(res.Failures, t.failures...)
 
 		switch {
@@ -161,12 +183,15 @@ func (r Report) fail(rcpts []string, failures deltasmtp.Failures, err error) (Re
 // Recipients that couldn't be resolved, were rejected or whose server failed are
 // in Report.Failures. err is only set if an MX lookup failed temporarily (e.g. the
 // DNS server didn't respond): the recipients of that domain are temporary failures,
-// the others are sent nevertheless.
+// the others are sent nevertheless. Without recipients err is ErrNoRecipients.
 //
 // The default SecurityStartTLS also applies to MX delivery, pass
 // WithSecurity(SecurityPreferStartTLS) for opportunistic TLS as usual between
 // mail servers.
 func Send[M Message](ctx context.Context, from string, rcpts []string, msg M, opts ...Option) (res Report, err error) {
+	if len(rcpts) == 0 {
+		return res, ErrNoRecipients
+	}
 	unresolved, err := perServer(ctx, rcpts, opts, func(m *Mailer, rcpts []string) {
 		r, _ := m.Send(ctx, from, rcpts, msg) // the error is in r.Failures
 		res.Responses = append(res.Responses, r.Responses...)

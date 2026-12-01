@@ -66,5 +66,19 @@ func (c *Conn) handleStartTLS() error {
 func (c *Conn) handshake(tlsConn *tls.Conn) error {
 	deadline.Set(tlsConn, c.server.tlsHandshakeTimeout)
 	c.deadline.Reset()
-	return tlsConn.HandshakeContext(c.ctx)
+	if err := tlsConn.HandshakeContext(c.ctx); err != nil {
+		return handshakeError{err}
+	}
+	return nil
 }
+
+// handshakeError is a failed TLS handshake, it matches ErrTLSHandshake. It
+// ends the session without a reply (the client couldn't read it) and is logged
+// at Info: mostly clients cause it, e.g. scanners or outdated TLS versions.
+type handshakeError struct{ err error }
+
+func (e handshakeError) Error() string { return ErrTLSHandshake.Error() + ": " + e.err.Error() }
+
+func (e handshakeError) Unwrap() error { return e.err }
+
+func (handshakeError) Is(target error) bool { return target == ErrTLSHandshake }

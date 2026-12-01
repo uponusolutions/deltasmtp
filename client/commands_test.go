@@ -49,6 +49,8 @@ func TestClientDSN(t *testing.T) {
 		OriginalRecipient:     emailUTF8,
 		Notify:                []deltasmtp.DSNNotify{deltasmtp.DSNNotifyFailure, deltasmtp.DSNNotifyDelayed},
 	}))
+	// The transaction doesn't use SMTPUTF8, the domain is sent as A-labels
+	// although the server supports it (RFC 6531 section 3.2).
 	c.session.ext["SMTPUTF8"] = ""
 	require.NoError(t, c.Rcpt(emailUTF8, &deltasmtp.RcptOptions{
 		OriginalRecipientType: deltasmtp.DSNAddressTypeUTF8,
@@ -59,7 +61,7 @@ func TestClientDSN(t *testing.T) {
 		"RCPT TO:<e=mc2@example.com> NOTIFY=NEVER ORCPT=RFC822;e+3Dmc2@example.com\r\n"+
 		"RCPT TO:<e=mc2@example.com> NOTIFY=FAILURE,DELAY ORCPT=UTF-8;e\\x{3D}mc2@"+
 		"\\x{30C9}\\x{30E1}\\x{30A4}\\x{30F3}\\x{540D}\\x{4F8B}.jp\r\n"+
-		"RCPT TO:<e=mc2@ドメイン名例.jp> ORCPT=UTF-8;e\\x{3D}mc2@ドメイン名例.jp\r\n", wrote.String())
+		"RCPT TO:<e=mc2@xn--eckwd4c7cu47r2wf.jp> ORCPT=UTF-8;e\\x{3D}mc2@ドメイン名例.jp\r\n", wrote.String())
 }
 
 // TestClientMailParams checks MAIL parameters of extensions. The MAIL reply is
@@ -110,6 +112,44 @@ func TestClientMailDeliverByRefused(t *testing.T) {
 	require.Empty(t, wrote.String())
 }
 
+// Malformed option values are refused with every server, also one without the
+// extension: they are mistakes of the caller, a valid value is left out there.
+func TestClientMalformedOptionsWithoutExtension(t *testing.T) {
+	prio := 10
+	c, wrote := fakeClient("250 OK\r\n250 OK\r\n")
+	c.session.ext = map[string]string{}
+	for _, opts := range []*deltasmtp.MailOptions{
+		{Return: "X"},
+		{EnvelopeID: "é"},
+		{DeliverBy: &deltasmtp.DeliverByOptions{Seconds: 10}},
+		{MTPriority: &prio},
+	} {
+		require.ErrorIs(t, c.Mail("a@example.org", opts), ErrRefused, opts)
+	}
+	for _, opts := range []*deltasmtp.RcptOptions{
+		{Notify: []deltasmtp.DSNNotify{deltasmtp.DSNNotifyNever, deltasmtp.DSNNotifySuccess}},
+		{OriginalRecipient: "a@example.org"}, // no type
+		{OriginalRecipient: "jösé@example.org", OriginalRecipientType: deltasmtp.DSNAddressTypeRFC822},
+		{OriginalRecipient: "j\xffo@example.org", OriginalRecipientType: deltasmtp.DSNAddressTypeUTF8},
+	} {
+		require.ErrorIs(t, c.Rcpt("b@example.org", opts), ErrRefused, opts)
+	}
+	require.Empty(t, wrote.String())
+
+	// Valid values are left out without the extensions.
+	prio = 3
+	require.NoError(t, c.Mail("a@example.org", &deltasmtp.MailOptions{
+		Return: deltasmtp.DSNReturnFull, EnvelopeID: "id", MTPriority: &prio,
+		DeliverBy: &deltasmtp.DeliverByOptions{Seconds: 10, Mode: deltasmtp.DeliverByNotify},
+	}))
+	require.NoError(t, c.Rcpt("b@example.org", &deltasmtp.RcptOptions{
+		Notify:                []deltasmtp.DSNNotify{deltasmtp.DSNNotifyNever},
+		OriginalRecipient:     "jösé@example.org",
+		OriginalRecipientType: deltasmtp.DSNAddressTypeUTF8,
+	}))
+	require.Equal(t, "MAIL FROM:<a@example.org>\r\nRCPT TO:<b@example.org>\r\n", wrote.String())
+}
+
 // TestClientMailBodyRefused checks that a BODY the client can't send is refused.
 func TestClientMailBodyRefused(t *testing.T) {
 	c, wrote := fakeClient("")
@@ -154,7 +194,7 @@ func TestClientChunking(t *testing.T) {
 	// and returns what was written to the server.
 	send := func(t *testing.T, size int64, src io.Reader, opts ...Option) string {
 		c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n"+strings.Repeat("250 2.0.0 OK\r\n", 8), opts...)
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 
 		w, err := c.Content(size)
 		require.NoError(t, err)
@@ -199,7 +239,7 @@ func TestClientChunking(t *testing.T) {
 
 	t.Run("the buffer is released when the content is closed", func(t *testing.T) {
 		c, _ := fakeClient("250-localhost\r\n250 CHUNKING\r\n250 2.0.0 OK\r\n")
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 
 		w, err := c.Bdat(0)
 		require.NoError(t, err)
@@ -218,7 +258,7 @@ func TestClientChunking(t *testing.T) {
 
 	t.Run("the buffer is released when the connection is gone", func(t *testing.T) {
 		c, _ := fakeClient("250-localhost\r\n250 CHUNKING\r\n")
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 
 		w, err := c.Bdat(0)
 		require.NoError(t, err)
@@ -239,7 +279,7 @@ func TestClientChunking(t *testing.T) {
 
 	t.Run("disabled chunking uses DATA", func(t *testing.T) {
 		c, wrote := fakeClient("250-localhost\r\n250 CHUNKING\r\n354 go ahead\r\n250 2.0.0 OK\r\n", WithEnableCHUNKING(false))
-		require.NoError(t, c.ehlo())
+		require.NoError(t, c.ehlo(c.cfg.localName))
 
 		w, err := c.Content(3)
 		require.NoError(t, err)
@@ -302,7 +342,7 @@ func TestClientContentWritersReused(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c, wrote := fakeClient("250-localhost\r\n250 "+tc.ext+"\r\n"+strings.Repeat(tc.reply, len(messages)), tc.opts...)
-			require.NoError(t, c.ehlo())
+			require.NoError(t, c.ehlo(c.cfg.localName))
 
 			for _, msg := range messages {
 				w, err := tc.content(c, msg)
@@ -380,6 +420,29 @@ RCPT TO:<b@example.org>
 `), wrote.String())
 }
 
+// A server accepting a pipelined DATA (354) waits for the message:
+// ClearResponses closes the connection instead of leaving it out of sync.
+func TestClientClearResponsesData(t *testing.T) {
+	c, wrote := fakeClient(crlf(`550 5.1.1 unknown sender
+550 5.1.1 unknown
+354 Start mail input
+`))
+	c.session.ext = map[string]string{"PIPELINING": ""}
+
+	require.NoError(t, c.Mail("a@example.org", nil))
+	require.NoError(t, c.Rcpt("b@example.org", nil))
+	_, err := c.Content(0)
+	require.ErrorIs(t, err, ErrContentPending)
+	require.ErrorIs(t, c.ClearResponses(), ErrDataDiscarded)
+	require.False(t, c.Connected())
+	require.ErrorIs(t, c.Reset(), ErrNotConnected)
+
+	require.Equal(t, crlf(`MAIL FROM:<a@example.org>
+RCPT TO:<b@example.org>
+DATA
+`), wrote.String())
+}
+
 // REQUIRETLS is refused without TLS even if the server supports it (RFC 8689
 // section 2), nothing is sent.
 func TestClientRequireTLSPlain(t *testing.T) {
@@ -388,4 +451,86 @@ func TestClientRequireTLSPlain(t *testing.T) {
 	require.ErrorIs(t, c.Mail("a@example.org", &deltasmtp.MailOptions{RequireTLS: true}), ErrRefused)
 	require.Empty(t, wrote.String())
 	require.True(t, c.Connected())
+}
+
+// Without SMTPUTF8 an internationalized domain is sent as A-labels, the local
+// part as it is; with SMTPUTF8 (of the command, or for RCPT of its MAIL) the
+// address is sent unchanged.
+// A refused MAIL with SMTPUTF8 doesn't leave the transaction's SMTPUTF8 for
+// RCPT, neither does a transaction ended by RSET: the domain is sent as A-labels.
+func TestClientIDNSMTPUTF8Flag(t *testing.T) {
+	c, wrote := fakeClient(strings.Repeat("250 2.0.0 ok\r\n", 4), WithEnablePIPELINING(false))
+	c.session.ext = map[string]string{} // no SMTPUTF8
+	require.ErrorIs(t, c.Mail("alice@example.com", &deltasmtp.MailOptions{SMTPUTF8: true}), ErrRefused)
+	require.NoError(t, c.Rcpt("bob@bücher.de", nil))
+	require.Equal(t, "RCPT TO:<bob@xn--bcher-kva.de>\r\n", wrote.String())
+
+	wrote.Reset()
+	c.session.ext = map[string]string{"SMTPUTF8": ""}
+	require.NoError(t, c.Mail("alice@example.com", &deltasmtp.MailOptions{SMTPUTF8: true}))
+	require.NoError(t, c.Reset())
+	require.NoError(t, c.Rcpt("bob@bücher.de", nil))
+	require.Equal(t, "MAIL FROM:<alice@example.com> SMTPUTF8\r\nRSET\r\nRCPT TO:<bob@xn--bcher-kva.de>\r\n",
+		wrote.String())
+}
+
+func TestClientIDN(t *testing.T) {
+	c, wrote := fakeClient(strings.Repeat("250 2.0.0 ok\r\n", 4))
+	c.session.ext = map[string]string{}
+	require.NoError(t, c.Mail("alice@bücher.de", nil))
+	require.NoError(t, c.Rcpt("jörg@müller.de", nil))
+	require.NoError(t, c.Verify("<bob@bücher.de>", nil))
+	require.NoError(t, c.Verify("bob@bücher.de", nil))
+	require.Equal(t, crlf(`MAIL FROM:<alice@xn--bcher-kva.de>
+RCPT TO:<jörg@xn--mller-kva.de>
+VRFY <bob@xn--bcher-kva.de>
+VRFY bob@xn--bcher-kva.de
+`), wrote.String())
+
+	c, wrote = fakeClient(strings.Repeat("250 2.0.0 ok\r\n", 3))
+	c.session.ext = map[string]string{"SMTPUTF8": ""}
+	require.NoError(t, c.Mail("alice@bücher.de", &deltasmtp.MailOptions{SMTPUTF8: true}))
+	require.NoError(t, c.Rcpt("jörg@müller.de", nil))
+	require.NoError(t, c.Verify("bob@bücher.de", &deltasmtp.VrfyOptions{SMTPUTF8: true}))
+	require.Equal(t, crlf(`MAIL FROM:<alice@bücher.de> SMTPUTF8
+RCPT TO:<jörg@müller.de>
+VRFY bob@bücher.de SMTPUTF8
+`), wrote.String())
+
+	// A server supporting SMTPUTF8, but the commands don't use it: RFC 5321 only
+	// allows ASCII domains then (RFC 6531 section 3.2). RCPT follows its MAIL.
+	c, wrote = fakeClient(strings.Repeat("250 2.0.0 ok\r\n", 5))
+	c.session.ext = map[string]string{"SMTPUTF8": ""}
+	require.NoError(t, c.Mail("alice@bücher.de", nil))
+	require.NoError(t, c.Rcpt("jörg@müller.de", nil))
+	require.NoError(t, c.Verify("bob@bücher.de", nil))
+	require.NoError(t, c.Mail("alice@bücher.de", &deltasmtp.MailOptions{SMTPUTF8: true}))
+	require.NoError(t, c.Rcpt("jörg@müller.de", nil))
+	require.Equal(t, crlf(`MAIL FROM:<alice@xn--bcher-kva.de>
+RCPT TO:<jörg@xn--mller-kva.de>
+VRFY bob@xn--bcher-kva.de
+MAIL FROM:<alice@bücher.de> SMTPUTF8
+RCPT TO:<jörg@müller.de>
+`), wrote.String())
+
+	// An invalid domain is refused, nothing is sent.
+	c, wrote = fakeClient("")
+	c.session.ext = map[string]string{}
+	require.ErrorIs(t, c.Mail("alice@ü-.de", nil), ErrRefused)
+	require.ErrorIs(t, c.Rcpt("bob@ü-.de", nil), ErrRefused)
+	require.ErrorIs(t, c.Verify("bob@ü-.de", nil), ErrRefused)
+	require.Empty(t, wrote.String())
+	require.True(t, c.Connected())
+}
+
+// VRFY takes an address with both angle brackets or none, nothing is sent otherwise.
+func TestClientVerifyBrackets(t *testing.T) {
+	c, wrote := fakeClient("252 2.1.5 maybe\r\n252 2.1.5 maybe\r\n")
+	c.session.ext = map[string]string{}
+	require.ErrorIs(t, c.Verify("<bob@example.org", nil), ErrRefused)
+	require.ErrorIs(t, c.Verify("bob@example.org>", nil), ErrRefused)
+	require.Empty(t, wrote.String())
+	require.NoError(t, c.Verify("<bob@example.org>", nil))
+	require.NoError(t, c.Verify("bob@example.org", nil))
+	require.Equal(t, "VRFY <bob@example.org>\r\nVRFY bob@example.org\r\n", wrote.String())
 }

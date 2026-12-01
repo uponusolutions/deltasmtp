@@ -12,11 +12,11 @@ import (
 // Dot reads a dot-encoded message (RFC 5321 section 4.5.2) up to the end of
 // data line. The zero value is unusable, it is set up by NewDot or Reset.
 type Dot struct {
-	r       *bufio.Reader
-	state   int
-	limited bool
-	n       int64 // Maximum bytes remaining.
-	err     error // sticky, see Err
+	r     *bufio.Reader
+	state int
+	limit int64 // Maximum bytes of the message, 0 for no limit.
+	read  int64 // Bytes of the message returned by Read, see Received.
+	err   error // sticky, see Err
 }
 
 // NewDot creates a new dot reader.
@@ -29,12 +29,7 @@ func NewDot(reader *bufio.Reader, maxMessageBytes int64) io.Reader {
 // Reset sets r up to read a new message like a Dot of NewDot. It lets a
 // connection reuse its reader for every message.
 func (r *Dot) Reset(reader *bufio.Reader, maxMessageBytes int64) {
-	*r = Dot{r: reader}
-
-	if maxMessageBytes > 0 {
-		r.limited = true
-		r.n = maxMessageBytes
-	}
+	*r = Dot{r: reader, limit: max(maxMessageBytes, 0)}
 }
 
 // crlfdot starts a line with a leading dot, possibly the end of data line.
@@ -65,14 +60,15 @@ func (r *Dot) Read(b []byte) (int, error) {
 		return 0, nil
 	}
 
-	if r.limited {
-		if r.n <= 0 {
+	if r.limit > 0 {
+		remaining := r.limit - r.read
+		if remaining <= 0 {
 			r.err = deltasmtp.ErrDataTooLarge // sticky, see Err
 			return 0, r.err
 		}
 
-		if int64(len(b)) > r.n {
-			b = b[0:r.n]
+		if int64(len(b)) > remaining {
+			b = b[0:remaining]
 		}
 	}
 
@@ -207,9 +203,7 @@ func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
 	// so it is guaranteed to work
 	_, _ = r.r.Discard(n + skipped)
 
-	if r.limited {
-		r.n -= int64(n)
-	}
+	r.read += int64(n)
 
 	// as long as something was written, we do not propagate the err if any
 	if n > 0 {
@@ -226,6 +220,12 @@ func (r *Dot) finalize(n int, skipped int, err error) (int, error) {
 	}
 
 	return n, err
+}
+
+// Received returns the bytes of the message read so far, without the dot
+// stuffing and the end of data line.
+func (r *Dot) Received() int64 {
+	return r.read
 }
 
 // Err returns the sticky error of Read, nil if there was none (io.EOF isn't an
