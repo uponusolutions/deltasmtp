@@ -179,7 +179,7 @@ func (r Resolver) Recipients(ctx context.Context, rcpts []string) (Result, error
 // unspecified address (e.g. "localhost"). This is no protection against
 // internal hosts: MX records aren't checked, and the address is resolved again
 // when connecting. To keep a sender off internal networks, refuse the addresses
-// when connecting with client.WithDialControl (see mailer.WithBasic).
+// when connecting, with a dialer of client.WithDialer (see mailer.WithBasic).
 func (r Resolver) Lookup(ctx context.Context, domain string) ([][]string, error) {
 	ascii, err := idn.ToASCII(domain)
 	if err != nil {

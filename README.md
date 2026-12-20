@@ -151,17 +151,33 @@ sending to addresses you don't control, refuse internal networks when
 connecting, the only check that sees the address actually dialed:
 
 ```go
-refuseInternal := mailer.WithBasic(client.WithDialControl(
-    func(_, address string, _ syscall.RawConn) error {
-        host, _, _ := net.SplitHostPort(address)
-        ip, err := netip.ParseAddr(host)
-        if ip = ip.Unmap(); err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
-            return fmt.Errorf("refusing to connect to %s", address)
-        }
-        return nil
-    },
-))
+dialer := &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+    host, _, _ := net.SplitHostPort(address)
+    ip, err := netip.ParseAddr(host)
+    if ip = ip.Unmap(); err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+        return fmt.Errorf("refusing to connect to %s", address)
+    }
+    return nil
+}}
+refuseInternal := mailer.WithBasic(client.WithDialer(dialer.DialContext))
 report, err := mailer.Send(ctx, from, rcpts, eml, refuseInternal)
+```
+
+To connect through a proxy, set a dialer with `client.WithDialer`, e.g. the
+`DialContext` of a `proxy.ContextDialer` (`golang.org/x/net/proxy`). It opens every
+connection, also the plain one `SecurityPreferStartTLS` falls back to, and gets the
+server address, which `ServerAddress` reports as well. The dial timeout applies
+through its context. Through a proxy the client doesn't see the address the proxy
+connects to: refuse internal addresses in the dialer (it gets the server address)
+or in the proxy.
+
+```go
+socks, err := proxy.SOCKS5("tcp", "proxy.internal:1080", nil, proxy.Direct)
+if err != nil {
+    return err
+}
+viaProxy := mailer.WithBasic(client.WithDialer(socks.(proxy.ContextDialer).DialContext))
+report, err := mailer.Send(ctx, from, rcpts, eml, viaProxy)
 ```
 
 For a message that shouldn't be held in memory, pass a function that opens it.

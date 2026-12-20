@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -200,10 +199,10 @@ func (splitDNS) LookupHost(context.Context, string) ([]string, error) {
 }
 
 // A failed MX lookup of one domain fails only its recipients, temporarily, the
-// others are still sent (here stopped by the dial control).
+// others are still sent (here stopped by the dialer).
 func TestSendDNSErrorOnlyFailsItsDomain(t *testing.T) {
 	errDialed := errors.New("dialed")
-	dialed := WithBasic(client.WithDialControl(func(string, string, syscall.RawConn) error { return errDialed }))
+	dialed := WithBasic(client.WithDialer(func(context.Context, string, string) (net.Conn, error) { return nil, errDialed }))
 
 	res, err := Send(t.Context(), "alice@internal.com", []string{"bob@good.example", "carol@bad.example"},
 		ctxTestMsg, WithDNS(splitDNS{}), dialed)

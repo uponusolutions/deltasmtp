@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -124,21 +125,23 @@ func TestClient_DisconnectTwicePipeline(t *testing.T) {
 	require.NoError(t, c.Disconnect())
 }
 
-func TestClient_DialControl(t *testing.T) {
+func TestClient_DialerControl(t *testing.T) {
 	errRefused := errors.New("refused")
 	var seen []string
-	c := New(withTestServer(addr[0]), WithBasic(client.WithDialControl(func(_, address string, _ syscall.RawConn) error {
-		seen = append(seen, address)
-		return errRefused
-	})))
+	c := New(withTestServer(addr[0]), WithBasic(client.WithDialer((&net.Dialer{
+		Control: func(_, address string, _ syscall.RawConn) error {
+			seen = append(seen, address)
+			return errRefused
+		},
+	}).DialContext)))
 
 	require.ErrorIs(t, c.Connect(t.Context()), errRefused)
 	// The server listens on all interfaces, its address may be tried in more than one family.
 	require.NotEmpty(t, seen)
 
-	c = New(withTestServer(addr[0]), WithBasic(client.WithDialControl(func(string, string, syscall.RawConn) error {
-		return nil
-	})))
+	c = New(withTestServer(addr[0]), WithBasic(client.WithDialer((&net.Dialer{
+		Control: func(string, string, syscall.RawConn) error { return nil },
+	}).DialContext)))
 	require.NoError(t, c.Connect(t.Context()))
 	require.NoError(t, c.Disconnect())
 }

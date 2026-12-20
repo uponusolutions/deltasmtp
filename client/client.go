@@ -130,15 +130,13 @@ func (c *Client) connect(ctx context.Context, addr string, implicitTLS bool, con
 	_ = c.Close()
 	c.session = session{}
 
-	// A negative Timeout would be a deadline in the past, zero or negative disables it.
 	// An internationalized host is dialed (and verified with TLS) as A-labels,
 	// e.g. "mail.bücher.de" as "mail.xn--bcher-kva.de".
 	addr, err := idn.HostPort(addr)
 	if err != nil {
 		return err
 	}
-	dialer := &net.Dialer{Timeout: max(c.cfg.dialTimeout, 0), Control: c.cfg.dialControl}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := c.openConn(ctx, addr)
 	if err != nil {
 		return err
 	}
@@ -163,6 +161,24 @@ func (c *Client) connect(ctx context.Context, addr string, implicitTLS bool, con
 		err = fmt.Errorf("%w: %w", ctxErr, err)
 	}
 	return err
+}
+
+// openConn opens a connection to addr with the dialer of WithDialer, otherwise
+// with a net.Dialer. A dialer gets the dial timeout through ctx, it may not know
+// net.Dialer.Timeout. The context only covers opening the connection, cancelling
+// it afterwards doesn't affect the connection.
+func (c *Client) openConn(ctx context.Context, addr string) (net.Conn, error) {
+	if c.cfg.dialer == nil {
+		// A negative Timeout would be a deadline in the past, zero or negative disables it.
+		dialer := &net.Dialer{Timeout: max(c.cfg.dialTimeout, 0)}
+		return dialer.DialContext(ctx, "tcp", addr)
+	}
+	if c.cfg.dialTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.cfg.dialTimeout)
+		defer cancel()
+	}
+	return c.cfg.dialer(ctx, "tcp", addr)
 }
 
 // handshake starts TLS on conn within the TLS handshake timeout, conn is closed on

@@ -1,7 +1,8 @@
 package client
 
 import (
-	"syscall"
+	"context"
+	"net"
 	"time"
 )
 
@@ -61,8 +62,8 @@ type Config struct {
 	// Time to wait for dial to succeed.
 	dialTimeout time.Duration
 
-	// Called with the resolved address of every connection before it is made, see net.Dialer.Control.
-	dialControl func(network, address string, c syscall.RawConn) error
+	// Opens the connections instead of a net.Dialer, nil for none.
+	dialer Dialer
 
 	// Time to wait for command responses (this includes 3xx reply to DATA).
 	commandTimeout time.Duration
@@ -129,14 +130,26 @@ func WithDialTimeout(dialTimeout time.Duration) Option {
 	}
 }
 
-// WithDialControl sets the net.Dialer.Control of the connections.
-// It is called with the resolved address before connecting, an error refuses the connection.
-// This lets callers refuse addresses, e.g. internal networks for servers users configure
-// or MX servers of untrusted recipient domains. It is the only check of the address
-// actually connected to. Defaults to nil, which allows every address.
-func WithDialControl(control func(network, address string, c syscall.RawConn) error) Option {
+// Dialer opens a connection to address on the network ("tcp"), like
+// (*net.Dialer).DialContext and proxy.ContextDialer of golang.org/x/net/proxy.
+type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
+
+// WithDialer sets the function opening the connections instead of a net.Dialer,
+// e.g. through a SOCKS5 proxy. It gets the address of the server (an
+// internationalized host as A-labels), ServerAddress reports it as well, not the
+// proxy. The dial timeout (WithDialTimeout) applies through ctx. DialTLS and
+// StartTLS run the TLS handshake on the connection it returns.
+//
+// It is also the place to refuse addresses, e.g. internal networks for servers users
+// configure or MX servers of untrusted recipient domains: a net.Dialer with a Control
+// func sees the resolved address actually connected to, the only reliable check:
+//
+//	client.WithDialer((&net.Dialer{Control: refuseInternal}).DialContext)
+//
+// Defaults to nil, which dials with a net.Dialer.
+func WithDialer(dialer Dialer) Option {
 	return func(c *Config) {
-		c.dialControl = control
+		c.dialer = dialer
 	}
 }
 

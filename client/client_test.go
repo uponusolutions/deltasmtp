@@ -398,14 +398,14 @@ func TestClientEhloCaseInsensitive(t *testing.T) {
 	_ = c.Close()
 }
 
-func TestClientDialControl(t *testing.T) {
+func TestClientDialerControl(t *testing.T) {
 	addr := (&tester.FakeServer{}).Listen(t)
 	errRefused := errors.New("refused")
 	var seen []string
-	c := New(WithDialControl(func(_, address string, _ syscall.RawConn) error {
+	c := New(WithDialer((&net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
 		seen = append(seen, address)
 		return errRefused
-	}))
+	}}).DialContext))
 
 	err := c.Dial(context.Background(), addr)
 	require.ErrorIs(t, err, errRefused)
